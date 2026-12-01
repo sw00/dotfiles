@@ -39,13 +39,13 @@ the regression suite (CI runs it on every push).
   (tig, graphviz, mosh), platform integrations (pinentry, wslu, wireguard), and
   native libs (libpq, ffmpeg).
 - Exception: self-updating apps with their own managed install own themselves.
-  Neither pi nor claude is mise-managed — mise only moves them on
-  `mise upgrade`, its PATH entries shadow their self-updating entrypoints
-  (`~/.local/bin`), and neither updater touches a mise copy (pi refuses installs
-  it cannot classify by path; Claude Code only updates `~/.local/share/claude`).
-  `ensure_pi()` / `ensure_claude()` in bootstrap.sh run the upstream installers
-  through `_ensure_self_managed` and skip an already-self-managed host; check.sh
-  fails if either entry reappears in the mise config.
+  Neither pi, claude nor magpie is mise-managed — a mise copy goes stale and
+  shadows their self-updating entrypoints (`~/.local/bin`), and no updater
+  touches a mise copy.  `ensure_pi()` / `ensure_claude()` in bootstrap.sh run
+  the upstream installers through `_ensure_self_managed`; magpie's layouts
+  don't fit that helper, so `ensure_magpie()` carries its own skip guard.
+  check.sh fails if any entry reappears in the mise config.  Never a
+  winget.txt entry: winget's `Magpie` is a different app (Blinue's magnifier).
 - Upgrading those two is deliberate, never a bootstrap step. An upgrade swaps the
   harness under the prompts this repo ships, so it has to be paired with the
   pi-smoke / PROMPT-EVAL pass, and `agents-update` (base/fish) is that pairing:

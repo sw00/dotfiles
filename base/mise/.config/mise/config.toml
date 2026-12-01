@@ -61,15 +61,17 @@ bitwarden-secrets-manager = "latest"
 # re-provision (npm globals live inside one Node version, so a fresh version
 # starts empty; every global npm tool this repo wants is a mise entry instead).
 bitwarden = "latest"
-# pi and claude are deliberately NOT mise-managed (see AGENTS.md: self-updating
-# apps with their own managed install own themselves).  mise only re-resolves
-# `latest` when `mise upgrade` runs, and its install dirs precede ~/.local/bin on
-# PATH, so a mise copy both goes stale and shadows the self-updating entrypoint.
-# Neither updater will touch one: pi classifies installs by path and refuses an
-# aqua-extracted binary ("cannot self-update this installation"), and Claude Code
-# only updates its native layout under ~/.local/share/claude.  Both install
-# themselves instead (ensure_pi/ensure_claude in bootstrap.sh, which also keep
-# them on latest); check.sh fails if either entry reappears here.  Do not re-add.
+# pi, claude and magpie are deliberately NOT mise-managed (see AGENTS.md:
+# self-updating apps with their own managed install own themselves).  mise only
+# re-resolves `latest` when `mise upgrade` runs, and its install dirs precede
+# ~/.local/bin on PATH, so a mise copy both goes stale and shadows the
+# self-updating entrypoint.  No updater will touch one: pi classifies installs
+# by path and refuses an aqua-extracted binary ("cannot self-update this
+# installation"), Claude Code only updates its native layout under
+# ~/.local/share/claude, and magpie updates itself in place (an app bundle on
+# macOS, ~/.local/bin on Linux).  All install themselves instead
+# (ensure_pi/ensure_claude/ensure_magpie in bootstrap.sh, which also keep them
+# on latest); check.sh fails if any entry reappears here.  Do not re-add.
 "npm:tokscale" = "latest"
 "pipx:visidata" = "latest"   # TUI data wrangler (CSV/JSON viewer) — audit-promoted to declared
 # terravision has no registry entry under its bare name; the pipx backend is how

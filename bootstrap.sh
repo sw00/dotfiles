@@ -919,6 +919,47 @@ ensure_claude() {
         https://claude.ai/install.sh bash
 }
 
+ensure_magpie() {
+    # magpie (usemagpie.ai — the local LLM gateway that pools every plan behind
+    # every agent) owns itself like pi and claude (see AGENTS.md): upstream's
+    # installer, upstream's self-updater (new versions download quietly and
+    # install on restart), and deliberately absent from the mise config — a
+    # mise copy would shadow ~/.local/bin/magpie on PATH and the updater would
+    # never touch it.  _ensure_self_managed does not fit its layouts: on macOS
+    # the entrypoint is a symlink into /Applications (or ~/Applications when
+    # that is not writable), so the app bundle — not a data dir — is the
+    # layout; on Linux the entrypoint IS the install (a plain binary in
+    # ~/.local/bin), so there is no separate root to resolve inside.  The skip
+    # guard is therefore bespoke: already installed means `command -v magpie`
+    # resolves to ~/.local/bin/magpie or inside either app bundle.
+    #
+    # The installer never prompts from a pipe: its sudo step for the Linux
+    # desktop libraries reads /dev/tty and declines without one, falling back
+    # to the terminal build (under bootstrap's ensure_sudo the ticket is
+    # already alive when a tty does exist).  Linux GUI-vs-TUI is the
+    # installer's own desktop detection; MAGPIE_CLI=1 would force the TUI.
+    local exe="$HOME/.local/bin/magpie" resolved=""
+    # Any mise shim for magpie is stale by definition (it is never mise-managed);
+    # prune before the guard so the resolution below cannot be the shim.
+    local shim="$HOME/.local/share/mise/shims/magpie"
+    if [[ -L "$shim" || -e "$shim" ]]; then
+        log "removing stale mise shim for magpie (magpie is not mise-managed)"
+        rm -f "$shim"
+    fi
+    if command -v magpie >/dev/null 2>&1; then
+        resolved="$(realpath "$(command -v magpie)" 2>/dev/null || printf '%s' "$(command -v magpie)")"
+        case "$resolved" in
+            "$exe"|/Applications/magpie.app/*|"$HOME/Applications/magpie.app"/*)
+                log "magpie already installed ($resolved) — version left alone (it updates itself)"
+                return 0 ;;
+        esac
+        warn "magpie resolves to $resolved (not the upstream install) — running the installer"
+    fi
+    curl -fsSL https://usemagpie.ai/install.sh | sh 2>&1 | cat >&2 \
+        || err "magpie: upstream installer failed (see above)"
+    [[ -e "$exe" ]] || err "magpie: installer finished but $exe is missing"
+}
+
 _prune_dangling_stow_links() {
     # stow cannot unstow a symlink whose target no longer exists (the file was
     # deleted from its package), and --restow leaves it in place. So deleting a
@@ -1338,6 +1379,7 @@ main() {
             ensure_mise
             ensure_pi
             ensure_claude
+            ensure_magpie
             ensure_tmux_plugins
             ;;
         macos)
@@ -1351,6 +1393,7 @@ main() {
             ensure_mise
             ensure_pi
             ensure_claude
+            ensure_magpie
             ensure_tmux_plugins
             ;;
     esac

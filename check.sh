@@ -3468,6 +3468,43 @@ else
         "claude not installed on this machine"
 fi
 
+# ── magpie (usemagpie.ai) installation method ──────────────────────────────
+# Third self-owned app (AGENTS.md): upstream installer, upstream self-updater
+# (new versions install on restart), never mise-managed.  ensure_magpie()
+# carries its own skip guard because magpie's layouts don't fit
+# _ensure_self_managed: on macOS the entrypoint is a symlink into the app
+# bundle (/Applications, or ~/Applications when that is not writable); on
+# Linux the entrypoint IS the install (a plain binary in ~/.local/bin).
+# Deliberately no winget.txt entry: winget's "Magpie" is a different app
+# (Blinue's screen magnifier).
+section "magpie (usemagpie.ai) installation method"
+
+check_not "mise: magpie is NOT mise-managed (self-updating install owns it)" \
+    '^magpie[[:space:]]*=' "$MISE_CFG"
+
+check_has "bootstrap: ensure_magpie defined" \
+    '^ensure_magpie\(\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: ensure_magpie runs the upstream installer" \
+    'usemagpie\.ai/install\.sh' "$DOTFILES/bootstrap.sh"
+
+check "bootstrap: ensure_magpie is called after ensure_mise (curl available)" \
+    bash -c "grep -A4 -- 'ensure_mise\$' '$DOTFILES/bootstrap.sh' | grep -q 'ensure_magpie'"
+
+if command -v magpie >/dev/null 2>&1; then
+    check "magpie: no stale mise shim (dangling links count)" \
+        bash -c 'p="$HOME/.local/share/mise/shims/magpie"; [[ ! -e "$p" && ! -L "$p" ]]'
+
+    check "magpie: no stale mise install directory" \
+        test ! -d "$HOME/.local/share/mise/installs/magpie"
+
+    check "magpie: resolves to the upstream install (~/.local/bin or an app bundle)" \
+        bash -c 'case "$(realpath "$(command -v magpie)" 2>/dev/null)" in "$HOME/.local/bin/magpie"|/Applications/magpie.app/*|"$HOME/Applications/magpie.app"/*) exit 0;; *) exit 1;; esac'
+else
+    _skip "magpie: upstream install (PATH resolution, shim, mise leftovers)" \
+        "magpie not installed on this machine"
+fi
+
 # ── Paseo ──────────────────────────────────────────────────────────────────
 # Paseo Desktop bundles its own daemon and CLI: it installs both itself and
 # updates them itself, so nothing here provisions or stows either. What this repo
