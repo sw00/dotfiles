@@ -2154,6 +2154,14 @@ check_not "pi modes: /chat no longer pins a kimi model" \
 check_not "pi models: orphaned kimi OpenRouter twin removed" \
     'kimi' "$DOTFILES/base/pi/.pi/agent/models.json"
 
+# Haiku left the roster outright (the reviewer moved to the Hy4 flash tier; the
+# `-free` sibling is barred above, so the paid id is the one that ships). Its
+# OpenRouter twin mirrored that roster entry, so it is an orphan by the same rule
+# as kimi — the Claude Code bridge keeps Sonnet/Opus for manual escalation, which
+# is a different file and not what this tombstone is about.
+check_not "pi models: orphaned haiku OpenRouter twin removed" \
+    'claude-haiku' "$DOTFILES/base/pi/.pi/agent/models.json"
+
 # The roster table calls one model the daily driver, the README says web
 # summarisation follows it, and the worker subagent is that same role. All three
 # pins must name ONE id — the deepseek-v4-flash / v4.1-flash split survived
@@ -3324,10 +3332,12 @@ if command -v pi-use >/dev/null 2>&1; then
         done
     ' "$_PI_USE"
 
-    # The version string is the one discriminator a bin dir cannot fake: PiG prints
-    # <pig>+<pi>, the impostor a bare 1.5.0. Flipping that in drops infra-safety and
-    # the rest of the extension stack silently, so the refusal must name it.
-    check_full "pi-use: pig flip refuses a bare version (names the impostor, nothing changed)" bash -c '
+    # Identity is what a bin dir cannot fake. Until 0.8 the banner discriminated
+    # (<pig>+<pi> vs the impostor's bare 1.5.0); 0.9 prints a bare version too, so
+    # the fixture below answers no `version` line either — both shapes must be
+    # refused. Flipping the impostor in drops infra-safety and the rest of the
+    # extension stack silently, so the refusal must name it.
+    check_full "pi-use: pig flip refuses a binary with no PiG identity (names the impostor, nothing changed)" bash -c '
         tmp=$(mktemp -d); trap "rm -rf \"$tmp\"" EXIT
         mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/toolbin"
         printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
@@ -3338,6 +3348,22 @@ if command -v pi-use >/dev/null 2>&1; then
         printf "%s" "$out" | grep -q "Zoro""Space" || exit 2
         [ "$(readlink "$tmp/.local/bin/pi")" = "../../.pi/agent/bin/pi" ] || exit 3
         [ ! -e "$tmp/.pi/agent/pi-variant" ] || exit 4
+    ' "$_PI_USE"
+
+    # The accept side, which the refusal fixture above cannot cover: PiG 0.9 prints
+    # a bare --version, so a binary is admitted on its `version` surface alone. If
+    # upstream ever renames that line, every real PiG gets refused — the suite must
+    # go red for that, not stay green on the refusal path only.
+    check_full "pi-use: pig flip accepts a bare --version that answers PiG's version surface" bash -c '
+        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
+        mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/toolbin"
+        printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
+        printf "#!/bin/sh\ncase \$1 in version) printf \"pig: 0.9.0\\nupstream pi: 1.7.0\\n\";; *) echo 1.7.0;; esac\n" >"$tmp/toolbin/pig"
+        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/toolbin/pig"
+        ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
+        HOME="$tmp" PATH="$tmp/toolbin:$PATH" PIG_USE_PI_DIRS=1 "$0" pig >/dev/null 2>&1 || exit 1
+        [ "$(readlink "$tmp/.local/bin/pi")" = "$tmp/toolbin/pig" ] || exit 2
+        [ "$(cat "$tmp/.pi/agent/pi-variant" 2>/dev/null)" = pig ] || exit 3
     ' "$_PI_USE"
 
     check "pi-use: no drift between the recorded variant and the pi symlink" \
@@ -3366,13 +3392,15 @@ if command -v pi-use >/dev/null 2>&1; then
         'PIG_USE_PI_DIRS:-}"[[:space:]]*=[[:space:]]*1' "$_PI_USE"
 
     # Host probe for the binary itself: the two facts every assertion above assumes.
-    # A bare `1.5.0` here means an impostor is on PATH, and `~/.pig/agent` means some
-    # session ran unshared — both are the failure this whole section guards.
+    # PiG 0.9's --version is a bare pi version, the impostor's shape, so identity is
+    # read from `pig version` (its upstream-pi pin) instead of the banner; and
+    # `~/.pig/agent` means some session ran unshared — both are the failure this
+    # whole section guards.
     if command -v pig >/dev/null 2>&1; then
         check "pig: PIG_VERSION_FORMAT=pi prints a bare pi version (base pin readable)" \
             bash -c 'env PIG_VERSION_FORMAT=pi pig --version 2>/dev/null | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+$"'
-        check "pig: plain --version is <pig>+<pi> (this is PiG, not the impostor)" \
-            bash -c 'env -u PIG_VERSION_FORMAT pig --version 2>/dev/null | grep -q "+"'
+        check "pig: its own version surface names the upstream pi pin (this is PiG)" \
+            bash -c 'env -u PIG_VERSION_FORMAT pig version 2>/dev/null | grep -qE "^upstream pi: [0-9]+\.[0-9]+\.[0-9]+"'
         check "pig: no unshared state dir (~/.pig/agent means shared mode never ran)" \
             test ! -e "$HOME/.pig/agent"
         # The export is the shell's half of shared mode, so it is read through a real

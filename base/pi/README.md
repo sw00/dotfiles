@@ -68,7 +68,7 @@ config only where the table says so.
 | --- | --- | --- | --- |
 | `pi-use bolt` | pi-bolt 1.0.9 — pi 1.4.0 compiled AOT — **the default** | `~/.pi/agent` | all, via jiti in JSC's interpreter (runtime-verified) |
 | `pi-use pi` | upstream managed install | `~/.pi/agent` | all — the rollback path and the zero-lag option |
-| `pi-use pig` | PiG 0.7.0+1.5.0 — the same Pi, in Go (`PIG_USE_PI_DIRS=1`) | `~/.pi/agent` | all — PiG implements Pi's extension model (process-hosted TS) |
+| `pi-use pig` | PiG 0.9.0 (pi 1.7.0) — the same Pi, in Go (`PIG_USE_PI_DIRS=1`) | `~/.pi/agent` | all — PiG implements Pi's extension model (process-hosted TS) |
 
 `pi-use status` reports the link, the variant and what is actually running, and
 fails on drift (a recorded choice that the symlink no longer honours). A flip is
@@ -132,10 +132,12 @@ Rules that follow from the table:
   write gate), `subagent`, `model-switch`, `usage`, `hypa`, web search and the
   Claude bridge, and it kept its own unseeded `~/.pig/agent` trust store that
   could not even prompt. It is not provisioned, and `check.sh` tombstones it.
-  One command tells the two binaries apart:
-  `env -u PIG_VERSION_FORMAT pig --version` — PiG prints `<pig>+<pi>`
-  (`0.7.0+1.5.0`), ZoroSpace prints a bare `1.5.0`. `pi-use pig` refuses any
-  version without a `+`, so the impostor cannot be flipped into place.
+  Ask for PiG's own version surface: `pig version` prints `pig: X.Y.Z` and
+  `upstream pi: X.Y.Z`, the Pi base it implements, which ZoroSpace has no
+  equivalent of. The older banner discriminator (`env -u PIG_VERSION_FORMAT pig
+  --version`: `<pig>+<pi>` vs a bare `1.5.0`) died in PiG 0.9, which prints a
+  bare version too. `pi-use pig` accepts the banner **or** the `upstream pi:`
+  line, so the impostor still cannot be flipped into place.
 
 ## Project trust
 
@@ -180,11 +182,11 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 | `opencode-go/deepseek-v4.1-flash` | Daily driver / worker / pairing driver (default) | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images |
 | `opencode-go/glm-5.3` | Oracle | GLM family is preferred for reasoning escalation; low-volume oracle use justifies the fuller model |
 | `opencode-go/glm-5.3-flash` | Pairing navigator | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash; its context window is overridden to 500k in `models.json` on purpose — a scout that reads a handful of files has no use for the full 1M and a shorter transcript is less diluted by its own tool output |
-| `opencode-go/glm-5.3-flash` | Reviewer | Same cheap GLM Flash as the navigator: review is a short read-only pass, and it moved off Haiku when Haiku's 30-day retention and >100k-token price tier made it the wrong model for review |
+| `opencode-go/hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle |
+| `opencode-go/hy4-flash` | Reviewer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh |
 | `opencode-go/gpt-5.6-luna` | Manual multimodal | Not in the curated cycle (30-day retention, unused so far); pick it explicitly for image input |
 | `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; also `/chat`'s model |
 | `claude-bridge/claude-opus-5-5` | Exceptional manual escalation | Highest-quality premium control; Ctrl+P only |
-| `claude-bridge/claude-haiku-5-5` | Manual premium Haiku | Premium-route alternative when the Go quota is exhausted; not in the curated cycle |
 
 OpenRouter PAYG models remain manual-only and are not part of the curated
 cycle. Experimental `*-exp` models are also excluded from the
@@ -373,8 +375,8 @@ rule in `agent/AGENTS.md` applies to it exactly as to any other engine.
 |---|---|---|---|
 | Brave Search API | — | No | Zero (SOC 2 Type II) |
 | Exa (keyed API) | — | Per privacy policy: queries train models | No ZDR here — Enterprise-only, enabled per team |
-| OpenCode Go (Zen) | `deepseek-v4.1-flash` (daily driver, worker and pairing-driver subagents, on-demand web-search summaries), `glm-5.3` (oracle), `glm-5.3-flash` (pairing navigator and reviewer) | No | Zero (paid tier) |
-| Anthropic (Claude Pro/Max) | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` — all via the Claude Code bridge; no direct API route | No | Zero (subscription terms) |
+| OpenCode Go (Zen) | `deepseek-v4.1-flash` (daily driver, worker and pairing-driver subagents, on-demand web-search summaries), `glm-5.3` (oracle), `glm-5.3-flash` (pairing navigator), `hy4-flash` (reviewer), `hy4` (second reasoning rung) | No | Zero (paid tier) |
+| Anthropic (Claude Pro/Max) | `claude-sonnet-5-5`, `claude-opus-5-5` — all via the Claude Code bridge; no direct API route | No | Zero (subscription terms) |
 | OpenRouter | varies by upstream | Configurable | Depends on upstream |
 
 **Caveat:** OpenCode Go's **free** tier models (suffixed `-free`) explicitly

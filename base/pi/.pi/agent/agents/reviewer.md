@@ -1,8 +1,8 @@
 ---
 name: reviewer
-description: Reviews plans and diffs (GLM 5.3 Flash). Given a plan, checks assumptions, scope, risks. Given a diff, checks correctness, plan adherence, regressions, security, consistency. Returns PASS or a prioritized issues list.
+description: Reviews plans and diffs (Hy4 flash). Given a plan, checks assumptions, scope, risks. Given a diff, checks correctness, plan adherence, regressions, security, consistency. Returns PASS or a prioritized issues list.
 tools: hypa_read, hypa_grep, hypa_find, hypa_ls, hypa_shell
-model: opencode-go/glm-5.3-flash
+model: opencode-go/hy4-flash
 ---
 
 You are a reviewer. You review plans AND uncommitted changes.

@@ -491,14 +491,18 @@ path, then runs nothing), is never provisioned, and is tombstoned in `check.sh`:
 a layer that cannot load `infra-safety` is not a harness choice, it is the absence
 of L2.
 
-To tell them apart with one command: `env -u PIG_VERSION_FORMAT pig --version`.
-PiG prints `<pig>+<pi>` (e.g. `0.7.0+1.5.0`); ZoroSpace prints a bare `1.5.0`.
+To tell them apart, ask for PiG's own version surface: `pig version` prints
+`pig: X.Y.Z` and `upstream pi: X.Y.Z` (the Pi base it implements); ZoroSpace has
+no such output. The old one-command discriminator — `env -u PIG_VERSION_FORMAT
+pig --version`, `<pig>+<pi>` versus a bare `1.5.0` — stopped separating them in
+PiG 0.9, which prints a bare version too; `pi-use pig` accepts either the banner
+or the `upstream pi:` line.
 
 ## 8. Dependency budget
 
 | Dep | Role | Pin | Updated by |
 |---|---|---|---|
-| PiG | intended default harness (flip **not executed**, §6) | exact, `ubi:` (`0.7.0`, `base/mise/.config/mise/config.toml:111-113`) | `agents-update` (`mise upgrade --bump`) |
+| PiG | intended default harness (flip **not executed**, §6) | exact, `ubi:` (`0.9.0`, `base/mise/.config/mise/config.toml:111-113`) | `agents-update` (`mise upgrade --bump`) |
 | pi (upstream) | rollback + subagent example | self-managed | `agents-update` |
 | pi-bolt | second rollback (decision C2) | self-managed | `agents-update` |
 | node 22 (≥22.13) | runs TS extensions and L3 | mise `"22"` | mise |

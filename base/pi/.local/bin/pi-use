@@ -26,9 +26,12 @@
 # makes it read this same ~/.pi/agent (settings, auth, trust, sessions,
 # extensions) under Pi's own lock protocol, so nothing is provisioned per variant
 # and `pi-use pi` is the whole rollback. set_pig refuses the flip without that
-# exact value, and refuses a binary whose --version is not EXACTLY `<pig>+<pi>`: the
-# OTHER Go rewrite that ships as `pig` (ZoroSpace/pig) has no extension system,
-# prints a bare 1.5.0, and must never be flipped in. It also links the RESOLVED
+# exact value, and refuses a binary it cannot identify as PiG: the OTHER Go
+# rewrite that ships as `pig` (ZoroSpace/pig) has no extension system and must
+# never be flipped in. Until 0.8 the banner discriminated (`<pig>+<pi>` vs a bare
+# version); PiG 0.9 prints pi's bare version too, so identity now comes from PiG's
+# own `version` surface, which names the `upstream pi` pin it implements. A
+# pre-0.9 release still flips on its banner. It also links the RESOLVED
 # binary, never the path `command -v` reported — on a mise host that is a shim
 # (`~/.local/share/mise/shims/pig`), a symlink that only resolves while its own
 # directory is on PATH. PiG's version belongs to mise (ubi:), not to
@@ -204,12 +207,10 @@ set_bolt() {
 }
 
 set_pig() {
-    # PiG only. The version string decides WHICH Go rewrite this is, and it is the
-    # one check a bin dir cannot fake: PiG prints `<pig>+<pi>` (0.7.0+1.5.0), while
-    # ZoroSpace/pig prints a bare 1.5.0 and has no extension system — flipping that
-    # in silently drops infra-safety and the rest of the stack.
-    # PIG_VERSION_FORMAT is unset for the probe on purpose: it makes PiG print only
-    # its Pi base, which is exactly the impostor's shape.
+    # PiG only. Identity decides WHICH Go rewrite this is: the impostor prints a
+    # bare version and has no extension system, so flipping it in silently drops
+    # infra-safety and the rest of the stack. How identity is read changed with
+    # 0.9 — the probes below carry that reasoning, not this comment.
     if [ -x "$bin_dir/pig" ]; then
         pig_bin=$bin_dir/pig
     else
@@ -227,13 +228,18 @@ set_pig() {
         || die "cannot resolve $pig_bin to a real file — refusing to link a path that may dangle. Nothing changed."
     pig_bin=$pig_resolved
     [ -x "$pig_bin" ] || die "$pig_bin is not executable"
+    # PIG_VERSION_FORMAT is unset for both probes on purpose: it is PiG's own, and
+    # an inherited value would let one shape impersonate another.
     ver=$(env -u PIG_VERSION_FORMAT "$pig_bin" --version 2>/dev/null || true)
-    # Strict whole-string match on `<pig>+<pi>` and nothing else. The old substring
-    # test on `+` accepted any banner glued to a version, and this number is the
-    # ONLY discriminator between PiG and the extensionless impostor. `printf %s`
-    # (no newline) with $ anchors makes an embedded newline fail too.
-    if ! printf '%s' "$ver" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+\.[0-9]+\.[0-9]+$'; then
-        die "$pig_bin reports '${ver:-no version}' — that is not PiG. PiG's --version is exactly <pig>+<pi> (e.g. 0.7.0+1.5.0); a bare 1.5.0 is ZoroSpace/pig, which has no extension system. Nothing changed."
+    # Identity, not the banner. PiG 0.9 dropped `<pig>+<pi>` from --version and now
+    # prints pi's bare version — exactly the impostor's shape — but the impostor
+    # cannot answer PiG's `version` surface, which names the upstream pi pin it
+    # implements. `printf %s` (no newline) plus $ anchors also rejects an embedded
+    # newline glueing two banners together.
+    pig_id=$(env -u PIG_VERSION_FORMAT "$pig_bin" version 2>/dev/null || true)
+    if ! printf '%s' "$ver" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+\.[0-9]+\.[0-9]+$' &&
+        ! printf '%s' "$pig_id" | grep -qE '^upstream pi: [0-9]+\.[0-9]+\.[0-9]+'; then
+        die "$pig_bin reports '${ver:-no version}' and no PiG \`version\` line — that is not PiG. PiG prints <pig>+<pi> (pre-0.9) or answers \`pig version\` with its upstream-pi pin; ZoroSpace/pig, which has no extension system, does neither. Nothing changed."
     fi
     # Shared mode IS the contract: with PIG_USE_PI_DIRS=1 PiG reads ~/.pi/agent
     # under Pi's lock protocol, so the extension stack and every settled trust
@@ -250,7 +256,16 @@ set_pig() {
     # is safe here — unlike bolt, which resolves itself.
     flip_link "$pig_bin"
     write_state pig
-    printf 'pi-use: pi -> pig (PiG %s, %s)\n' "$ver" "$pig_bin"
+    # 0.9's bare --version says nothing about PiG, so the report prefers the
+    # `version` surface's own pig line when the binary answered one.
+    pig_label=$ver
+    if [ -n "$pig_id" ]; then
+        pig_label=$(printf '%s' "$pig_id" | sed -n '1s/^pig: //p')
+        # A binary that answers `version` with something other than a `pig:` line
+        # (the test stubs do) would otherwise report an empty version.
+        [ -n "$pig_label" ] || pig_label=$ver
+    fi
+    printf 'pi-use: pi -> pig (PiG %s, %s)\n' "$pig_label" "$pig_bin"
     printf 'pi-use:   shared tree: %s (settings, auth, trust, sessions, extensions)\n' "$HOME/.pi/agent"
     printf 'pi-use:   rollback: pi-use pi   (one symlink, no migration)\n'
 }

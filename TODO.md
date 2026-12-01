@@ -52,12 +52,14 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
      back in `~/.pi/agent/pi-variant`, so bootstrap can no longer reset it.
   2. Remove the go-installed impostor so `pi-use pig` can only ever find the real
      one: `rm "$(command -v pig)"` (i.e. `~/go/bin/pig`), then `mise uninstall go`
-     if nothing else needs the toolchain. Verify with
-     `env -u PIG_VERSION_FORMAT pig --version` → it must be **not found** (or
-     print `<pig>+<pi>`, once PiG is provisioned).
+     if nothing else needs the toolchain. Verify with `pig version` → **not
+     found** before PiG is provisioned, then a `pig: 0.9.0` + `upstream pi: …`
+     pair once it is. A bare `--version` no longer separates the two binaries:
+     PiG 0.9 prints a bare version itself.
   The eventual flip target on every host is **PiG** (`MichaelKinsy/PiG`, shared
-  `~/.pi/agent` via `PIG_USE_PI_DIRS=1`), never the binary that is there now. A
-  bare `1.4.0`/`1.5.0` is how you tell them apart, and it is also why a "why do
+  `~/.pi/agent` via `PIG_USE_PI_DIRS=1`), never the binary that is there now.
+  `pig version`'s `upstream pi:` line is how you tell them apart (the impostor
+  has no such surface), and it is also why a "why do
   tool rows look different on x13yg2" hunt went through pi version/theme/tmux/
   Alacritty before anyone checked which BINARY was running: any styling or
   behavioural difference between hosts is a variant question first — run

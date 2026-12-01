@@ -124,7 +124,7 @@ os = ["linux"]
 # repo name and the release ships the binary as `pig`, so without it install
 # fails with "could not find any files matching [PiG*]" (verified 2026-11-16).
 [tools."ubi:MichaelKinsy/PiG"]
-version = "0.7.0"
+version = "0.9.0"
 exe = "pig"
 
 # nono is the kernel FS boundary admitted under §8 on 2026-11-21 (docs/AGENT-SAFETY.md).
