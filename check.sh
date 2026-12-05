@@ -2256,6 +2256,60 @@ _bad_agent_tools=$(grep -hE '^tools:' "$DOTFILES"/base/pi/.pi/agent/agents/*.md 
 check "pi: agent tools: lists use only known tool names" \
     test -z "$_bad_agent_tools"
 
+# Hypa runs ADDITIVE and the skills gate is satisfied by HIDING read/bash, never
+# by removing them. PiG/pi render the <skills> section only while a builtin read
+# or bash is active (measured 2026-12: `-xt read,bash` drops the block, `-xt
+# read` keeps it), and pi-hypa's replace mode removes both through
+# setActiveTools() — so every /skill: went silently undiscoverable while the
+# listing vanished from the prompt. loadout-guard.ts keeps them active and drops
+# only their declarations, via prepareLoadout's hiddenDeclarations (the pattern
+# pi documents for orchestrating tools; lean-ctx issue #2260 is the same bug).
+_hypa_mode=$(sed -n 's/.*"mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' \
+    "$DOTFILES/base/pi/.hypa-pi/config.json" 2>/dev/null)
+check "pi: hypa runs additive (replace mode kills the skills section)" \
+    test "$_hypa_mode" = additive
+_guard_ts="$DOTFILES/base/pi/.pi/agent/extensions/loadout-guard.ts"
+check "pi: loadout-guard hides read and bash declarations" \
+    grep -q '\[.read., .bash.' "$_guard_ts"
+check_not "pi: README no longer documents hypa replace mode" \
+    'in \*\*replace mode\*\*' "$DOTFILES/base/pi/README.md"
+
+# Behavioural, zero tokens: the session file records the system prompt before
+# the first model call, so a bogus model id (provider 400) is enough to read it.
+# Properties only, never counts — the declared set varies with flags and env.
+# Guards the whole chain at once: a PiG upgrade that drops hiddenDeclarations
+# puts read/bash back in the tool list, and a dead loadout-guard does the same.
+# Caveat: it reads the LIVE stowed tree (~/.pi/agent, ~/.hypa-pi), so after
+# editing base/pi run `stow --restow --no-folding -d base -t ~ pi` first — in a
+# wt worktree this check validates the main checkout, not the branch. The branch
+# half (additive mode in the stowed config) is the static assert above.
+if command -v pig >/dev/null 2>&1; then
+    _sk_dir=$(mktemp -d)
+    PIG_USE_PI_DIRS=1 pig -p --session-dir "$_sk_dir" \
+        --model opencode-go/__skills_probe__ x >/dev/null 2>&1 || true
+    _sk_out=$(python3 -c '
+import glob, json, os, sys
+files = sorted(glob.glob(os.path.join(sys.argv[1], "*.jsonl")), key=os.path.getmtime)
+for line in files and open(files[-1]) or []:
+    rec = json.loads(line)
+    msg = rec.get("message") or {}
+    if rec.get("type") == "message" and msg.get("role") == "system":
+        sections = msg.get("sections") or {}
+        text = sections.get("tools") or ""
+        hidden = all("\n- %s:" % n not in text for n in ("read", "bash"))
+        kept = {"read", "bash"} <= {t.get("name") for t in (msg.get("toolsAdded") or [])}
+        print("skills=%d hidden=%d kept=%d" % ("skills" in sections, hidden, kept))
+        break
+else:
+    print("no-system-record")
+' "$_sk_dir")
+    rm -rf "$_sk_dir"
+    check "pi: live prompt lists skills and hides read/bash (not removes them)" \
+        test "$_sk_out" = "skills=1 hidden=1 kept=1"
+else
+    _skip "pi: live prompt lists skills and hides read/bash (not removes them)" "pig not on PATH"
+fi
+
 # APPEND_SYSTEM.md rides on every request. It survived two "lean pass" commits
 # and regrew to 817 words through incident-driven additions: omission without a
 # budget is a phase, not a policy. Any future bump must name the incident behind

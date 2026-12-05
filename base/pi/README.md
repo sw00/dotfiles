@@ -411,20 +411,29 @@ is deferred — see TODO.md.
 
 ## Hypa integration
 
-This config uses `@hypabolic/pi-hypa` in **replace mode** (`~/.hypa-pi/config.json`:
-`{"mode": "replace"}`). The native `bash`, `read`, `grep`, `find`, and `ls` tools
-are disabled; the model is expected to use the Hypa equivalents (`hypa_shell`,
-`hypa_read`, `hypa_grep`, `hypa_find`, `hypa_ls`). Enforced by replace mode plus
-the agents' `tools:` lists; `APPEND_SYSTEM.md` no longer restates it (the tool
-descriptions and pi-hypa's `promptGuidelines` carry the mapping).
+This config uses `@hypabolic/pi-hypa` in **additive mode** (`~/.hypa-pi/config.json`:
+`{"mode": "additive"}`) plus `extensions/loadout-guard.ts`, which hides the
+declarations of Pi's `read`, `bash`, `grep`, `find` and `ls`. The model sees
+the Hypa equivalents only (`hypa_shell`, `hypa_read`, `hypa_grep`, `hypa_find`,
+`hypa_ls`) — the same loadout replace mode produced.
+
+Why not replace mode: PiG and pi render the `<skills>` system-prompt section
+only while a builtin `read` or `bash` is ACTIVE, and pi-hypa's replace filter
+removes both through `setActiveTools()`. Every skill then leaves the prompt
+silently while `/skill:<name>` keeps working (lean-ctx issue #2260 is the same
+bug in another tool). `prepareLoadout`'s `hiddenDeclarations` keeps them active
+and merely undeclared, which satisfies the gate at no token cost.
 
 Because commands arrive through `hypa_shell` rather than the native `bash` tool,
 the safety stack (`infra-safety.ts` and the `/check` mode shell gate) intercepts
-`hypa_shell` directly and classifies the raw command. No wrapper-unwrapping is
-needed in replace mode. This holds in the subagent processes too, but only
-because their `tools:` lists name the hypa tools (`agents/*.md`) — requesting
-`bash` there would restore an unguarded native shell. `lib/mutation-guard.test.ts`
-is exercised by `check.sh` to prevent regressions.
+`hypa_shell` directly and classifies the raw command. `SHELL_TOOLS` in
+`lib/shell-tools.ts` lists `bash` as well, so the hidden native shell stays
+gated if a model names it anyway. `check.sh` pins the mode, the guard file, and
+a zero-token probe of the live system prompt (skills listed, read/bash hidden
+but still active). In the subagent processes nothing changed: their `tools:`
+lists name the hypa tools, so requesting `bash` there would restore an unguarded
+native shell. `lib/mutation-guard.test.ts` is exercised by `check.sh` to prevent
+regressions.
 
 ## File map
 
