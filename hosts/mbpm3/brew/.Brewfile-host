@@ -67,6 +67,10 @@ cask "dbeaver-community"    # DB client — used monthly; was dmg-installed, bun
 # goaccess replaced by lnav (mise, aqua:tstack/lnav); inframap deleted —
 # project-level tool, belongs in the work repo's mise config, not here.
 brew "telnet"               # nc is not equivalent; small and occasionally needed
+# Grafana Cloud CLI. Work tool, no mise registry entry; the 2026-11 mise note
+# moved the rest of that set to the workbench's toolchain but gcx stayed here
+# installed, so the audit demanded an owner.
+brew "gcx"                  # Grafana Cloud CLI (work)
 
 # ── Mac App Store ─────────────────────────────────────────────────────────────
 mas "Pixelmator", id: 407_963_104
