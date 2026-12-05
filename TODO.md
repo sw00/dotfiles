@@ -178,6 +178,15 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 
 ## Deferred — judgment, not blocked
 
+- [ ] **wrap-up skill names dotfiles-only commands as universal (2026-12-05).**
+  `base/pi/.pi/agent/skills/wrap-up/SKILL.md` step 1 says "`bash check.sh` here" and its
+  commit step names `git-crypt status`, `stow --restow`, `wt list`, as if every repo had
+  them — "here" is actually the skill's own directory. In a repo with none of these, the
+  agent can read verification as absent and skip it, which is the one step the skill
+  exists to enforce. Fix: one clause naming the fallback — run whatever the repo calls
+  green; if it names nothing, say which command you used and that it is ad hoc. Deferred
+  from the review that introduced the skill.
+
 - [ ] **nono rollout: steps 5–9 (2026-11-21).** Steps 1–4 are staged in this commit
   (pin, no-telemetry config, tracked profile, `check.sh` + spec rows). Still open, in
   order: (5) a live sandboxed `pi -p` — the kernel must deny `secrets/env.fish` while
