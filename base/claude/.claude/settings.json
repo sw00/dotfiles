@@ -6,13 +6,6 @@
   },
   "tui": "fullscreen",
   "theme": "dark-ansi",
-  "pluginConfigs": {
-    "grafana-mcp@inline": {
-      "options": {
-        "grafana_url": "https://grafana.lelapa.ai"
-      }
-    }
-  },
   "hooks": {
     "UserPromptSubmit": [
       {
