@@ -2272,9 +2272,13 @@ check "pi: APPEND_SYSTEM.md within its word budget ($_append_words/500)" \
 # 2026-11-23 trim closed that gap by compressing four sections rather than deleting
 # any, so the cap now sits at the target it was frozen above. A bump must name the
 # incident behind it, same rule as APPEND.
+# 2026-12-05 (prose): the prose rules first shipped as a `prose` skill and were
+# measured on deepseek-v4.1-flash (3 headless runs whose tasks were named in the
+# description): none read the body. Listed is not loaded, so the rules need
+# always-on bytes. 138 -> 236.
 _global_agents_words=$(wc -w < "$DOTFILES/base/pi/.pi/agent/AGENTS.md" | tr -d ' ')
-check "pi: global AGENTS.md within its word budget ($_global_agents_words/138)" \
-    test "$_global_agents_words" -le 138
+check "pi: global AGENTS.md within its word budget ($_global_agents_words/236)" \
+    test "$_global_agents_words" -le 236
 _repo_agents_words=$(wc -w < "$DOTFILES/AGENTS.md" | tr -d ' ')
 # 2026-11-23 (polling): a 24h session on glm-5.3 spent 7.5h asleep inside model
 # turns — 156 `sleep` calls, $10.65 of polling, 42 cold re-entries at $0.157 each

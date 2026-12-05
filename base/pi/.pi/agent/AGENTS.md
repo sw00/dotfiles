@@ -1,5 +1,19 @@
 # Global rules
 
+## Prose
+
+Applies to everything a human reads: reports, comments, commit messages, docs,
+including anything a skill or subagent writes.
+
+- Lead with the gist, then the detail.
+- Active voice: "the check fails the build", not "the build is failed".
+- Name the file, command or number, not "the issue".
+- One term per thing. Define a label you coin, or don't coin it.
+- Short sentences, full ones. Keep "because" and "so".
+- State real uncertainty once, including what you didn't verify. Cut other hedges.
+- Bullets for parallel items only. Reasoning stays prose.
+- No nested parentheticals.
+
 ## Web search hygiene
 
 Never put secrets, proprietary code, internal hostnames, or client-identifying

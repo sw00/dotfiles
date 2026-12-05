@@ -95,7 +95,7 @@ in the same change, and say which in the commit.
     host.
 
 12. **Always-on text is budgeted.** `APPEND_SYSTEM.md` 500 words, global
-    `AGENTS.md` 185, this repo's `AGENTS.md` 1200. A bump names the incident
+    `AGENTS.md` 236, this repo's `AGENTS.md` 1251. A bump names the incident
     that justified it, in the commit message. A prompt edit owes a `pi-smoke`
     A/B, read as per-run distributions, never means.
 
