@@ -75,6 +75,14 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   references it (`pi-use status` reports the bolt variant). That was **ZoroSpace/pig**
   state — the binary it removed was the impostor, not PiG. `~/.pig` itself is PiG's
   SDK/Piglet cache and is never "cleaned up" as duplicate config (GOTCHAS §pi).
+- [ ] **Drop the `hy4-flash` row from `base/pi/.pi/agent/models.json` once PiG
+  catches up.** PiG 0.9.0 carries pi 1.7.0's bundled catalog, which lists
+  `hy4-flash-free` (retired server-side) and not `hy4-flash`, so
+  `--model opencode-go/hy4-flash` fuzzy-matched onto the dead id and the plan
+  answered 400; `reviewer.md` pins it, so every such subagent failed in PiG
+  sessions. The `models[]` entry adds the row back (`c54fb1e`). Delete it when
+  `pig version`'s `upstream pi:` line reports 1.8.0 or later, because 1.8.0 ships
+  the row itself: `pi --list-models hy4` before and after, then `bash check.sh`.
 - [ ] **`secrets/env.fish` is uncommitted** (git-crypt'd, 930→1143 bytes): left
   for the owner to review and commit with the repo unlocked. Never bundle it with
   code commits.
