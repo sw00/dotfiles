@@ -402,6 +402,25 @@
       "name": "magpie"
     },
     "opencode-go": {
+      "models": [
+        {
+          "id": "hy4-flash",
+          "name": "Hy4 flash",
+          "api": "openai-completions",
+          "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "cost": { "input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0 },
+          "contextWindow": 1048576,
+          "maxTokens": 65536,
+          "compat": {
+            "supportsStore": false,
+            "supportsStrictMode": true,
+            "maxTokensField": "max_tokens"
+          },
+          "thinkingLevelMap": { "off": "none", "high": "high" }
+        }
+      ],
       "modelOverrides": {
         "deepseek-v4.1-flash": { "contextWindow": 420000, "maxTokens": 32768 },
         "glm-5.3": { "contextWindow": 400000, "maxTokens": 32768 },
