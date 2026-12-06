@@ -5,8 +5,7 @@
  * pi-free and IO-free, so it runs standalone under
  * `node --experimental-strip-types --test` (see ./publish-scan.test.ts). The pi
  * wiring, filesystem reads and the gitleaks process live in the thin top-level
- * ../publish-guard.ts, mirroring infra-safety.ts ↔ lib/mutation-guard.ts and
- * edit-guardian.ts ↔ lib/edit-diagnostic.ts.
+ * ../publish-guard.ts, mirroring infra-safety.ts ↔ lib/mutation-guard.ts.
  *
  * Split by concern, re-exported here so callers need one module:
  *   ./publish-targets.ts — is this command publishing text? what files/vars?

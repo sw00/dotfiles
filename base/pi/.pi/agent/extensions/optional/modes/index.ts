@@ -79,8 +79,8 @@ export default function (pi: ExtensionAPI) {
   const applyToolGate = (m: Mode) => {
     // Remove-only on entry; on exit re-add only what WE hide, never the whole
     // tool list. getAllTools() is safe here because the filter is this module's
-    // own hide-list: a tool another extension pruned (see no-powershell.ts) is
-    // not `hidden`, so it is never re-added — and unlike a snapshot of what we
+    // own hide-list: a tool another extension pruned is not `hidden`, so it is
+    // never re-added — and unlike a snapshot of what we
     // dropped, this survives a /reload rebuilding the active list.
     const hidden = (t: string) => CHECK_HIDDEN_TOOLS.has(t) || domainModeTools().has(t);
     const active = pi.getActiveTools();

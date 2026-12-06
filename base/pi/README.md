@@ -77,7 +77,7 @@ fully reversible: it changes one symlink and one state file, nothing else.
 **bolt is the default because parity plus footprint beat version-freshness.**
 It shares `~/.pi/agent` byte-for-byte (settings, auth, trust, models, skills,
 sessions), so the whole extension stack — `infra-safety`, `subagent`,
-`model-switch`, `usage`, `hypa`, web access, the Claude bridge — loads exactly as
+`publish-guard`, `usage`, `hypa`, web access, the Claude bridge — loads exactly as
 under pi, and no per-variant provisioning exists. It reports `1.4.0 (Pi-Bolt
 1.0.9, …)`: one minor behind upstream, which is the price. `agents-update`
 updates it in place (`pi update --self` rewrites `~/.pi-bolt`); npm installs
@@ -129,7 +129,7 @@ Rules that follow from the table:
 - **"pig" here never means `ZoroSpace/pig`, the other Go rewrite.** That binary
   has **no extension system** at all (`-e file.ts` validates the path, then runs
   nothing), so flipping to it silently dropped `infra-safety` (the locked/armed
-  write gate), `subagent`, `model-switch`, `usage`, `hypa`, web search and the
+  write gate), `subagent`, `publish-guard`, `usage`, `hypa`, web search and the
   Claude bridge, and it kept its own unseeded `~/.pig/agent` trust store that
   could not even prompt. It is not provisioned, and `check.sh` tombstones it.
   Ask for PiG's own version surface: `pig version` prints `pig: X.Y.Z` and
@@ -455,8 +455,9 @@ regressions.
         ├── optional/            NOT auto-loaded; enabled by the settings template,
         │   ├── modes/           /chat /check /change   stripped by the appliance
         │   └── infra-safety.ts  infra CLI mutation guard (wires infra-tables)
-        ├── model-switch.ts      /use /cycle /models + rate-limit auto-fallback
-        ├── no-powershell.ts     prunes the win32-only `powershell` builtin on non-Windows hosts
+        ├── loadout-guard.ts     hides builtin tool declarations the hypa twins own
+        ├── publish-guard.ts      L4: scans a publish payload before it leaves
+        ├── settle-notify.ts      desktop push when the agent settles
         └── lib/
             ├── mutation-guard.*  shared locked/armed engine (+ node --test)
             ├── classify.ts       pure verb parsing/classification (pi-free)
@@ -487,87 +488,39 @@ cleared when the window is looked at or a new run starts.
 `PI_SETTLE_NOTIFY=0` mutes the push (the bar is unaffected); `SETTLE_NOTIFY_CMD` replaces
 the transport for tests.
 
-## model-switch
+## Model selection
 
-`agent/extensions/model-switch.ts` — `/use <q>` (fuzzy-switch any authed model),
-`/cycle` (rotate the **cycle set** = `enabledModels`), `/models` (show active +
-cycle set + fallback map).
+Model selection is pi's, apart from the `modes` extension's chat mode. The picker
+offers `enabledModels` (pi-native — `settings.md`), and the curated set is
+`opencode-go/*` only. `check.sh` asserts that, because the point of the curation
+is that subscription quota exhaustion stays visible instead of silently
+converting Go usage into metered pay-as-you-go spend.
 
-### Auto-fallback (map-driven)
+A custom `model-switch` extension used to provide `/use`, `/cycle`, `/models` and
+two automatic fallback paths (status-driven and text-driven). It was deleted in
+2026-12 in favour of pi's own selection. What that costs, recorded so it is not
+rediscovered as a bug:
 
-On any status in `rateLimitFallbackStatuses` (laptop explicitly uses
-`[429, 529, 503]`), the extension consults `rateLimitFallbacks`
-(primary → OpenRouter twin) and hops if authed. The laptop intentionally has an
-empty fallback map: subscription quota exhaustion or provider trouble must be
-visible rather than silently converting Claude Pro/OpenCode Go usage into
-OpenRouter PAYG spend. Select an OpenRouter model manually when desired.
+- A lapsed OpenCode Go subscription no longer hops to the `opencode` twin. Every
+  request 403s until a human acts. The intended fix is at the gateway (magpie,
+  `TODO.md`), not in pi.
+- Nothing re-probes the primary on `session_start`, so nothing undoes a model a
+  session pinned — except `modes`, which re-pins its chat model whenever a
+  session starts in chat mode.
+- A model outside `enabledModels` is no longer offered by the picker. Adding one
+  there is the lever, and `check.sh` will object until its curation assertion
+  says otherwise.
 
-OpenRouter models are registered in `models.json` so they appear in `/models` and
-can be reached manually via `/use`, but they are **excluded from** `enabledModels`.
-
-Trigger set is config-driven and validated by `check.sh`; 403 is opt-in only
-(permission/region 403s are not fixed by a same-gateway twin).
-
-### Provider fallback (text-driven)
-
-`providerFallbacks` covers the other failure shape: a provider that is unusable as
-a whole, and fails **before a response streams**. `after_provider_response` is only
-emitted once a response streams, so the status machinery above cannot see it —
-measured on `opencode-go` with a lapsed subscription, where every request 403s
-("An active OpenCode Go subscription is required to use Go models") and the error
-text appears only on `turn_end`.
-
-```json
-"providerFallbacks": {
-  "opencode-go": { "to": "opencode", "match": ["active OpenCode Go subscription"] }
-}
-```
-
-On a match the session switches to the **same model id** on the target provider
-(Zen shares `OPENCODE_API_KEY` and carries 19 of Go's 32 ids; the 13 with no
-twin — Go's contributor/preview models plus `mimo-*`, `qwen3.7-plus`, `hy*` and
-`longcat-2.0` — leave the model alone and say so). Because the switch happens on the failed
-attempt, pi's own retry finishes the same turn on the twin; where pi classifies the
-error as non-retryable (its list names OpenCode Go's usage-limit errors) one
-continuation is forced at `agent_before_settle` instead. No cascades: a session
-already on a target provider is never re-hopped.
-
-### Recovery
-
-An extension's `pi.setModel()` does **not** persist `defaultModel` (corrected
-2026-10-22: `agent-session.js` writes it only for `options.persist`, which the
-extension-facing wrapper does not pass) — but it DOES append a `model_change` to the
-session, and a resumed session (`pi -c`, `--resume`, an explicit `--session-id`)
-restores from that. So a fallback survives a resume, which is why the extension
-re-probes the primary on `session_start`: a lapsed subscription is re-tested once per
-session, and when it comes back the session returns to it by itself. The cost while
-it is still lapsed is one failed attempt on the next turn. `/use` onto a twin is
-never overridden.
-
-What remains sticky is a twin recorded in a *session* — by a hop, or by a
-`/use`/Ctrl+P — hence two recovery paths:
-
-1. `session_start` — if the persisted model is a fallback twin and its primary
-   is authed again, switch back. Skipped when the user explicitly picked the
-   twin this session via `/use`/Ctrl+P (tracked through the `model_select`
-   event). A twin persisted from a *previous* run (hop or `/use`) is still
-   recovered — cross-restart `/use` choice is not preserved.
-2. Gated 2xx recovery — after an in-process hop, once the cooldown has
-   elapsed and the twin was not user-chosen, a successful response switches
-   back to the primary. The cooldown prevents mid-turn yanks back to a
-   still-rate-limited primary (thrash) and misreading stream errors that
-   arrive as a committed 200. The two directions have independent 2s
-   throttles, so a recovery can never suppress the next fallback. The
-   rate-limit `session_start` re-probe applies the same `shouldReprobePrimary`
-   provenance gate as 1, so an explicit `--model <twin>` is the user's choice on
-   both paths rather than the one that happened to be written first.
+The measured harness facts those fallback paths were built on are still true and
+still worth knowing — see `docs/GOTCHAS.md`, "`after_provider_response` never
+fires for a pre-stream HTTP error".
 
 ## Tests
 
 ```bash
 cd base/pi/.pi/agent/extensions
 node --experimental-strip-types --test lib/mutation-guard.test.ts
-node --experimental-strip-types --test lib/provider-fallback.test.ts
+node --experimental-strip-types --test lib/publish-scan.test.ts
 pi -p --no-session "Reply OK"   # smoke: extensions parse and load
 ```
 

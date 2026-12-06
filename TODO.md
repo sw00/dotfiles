@@ -150,18 +150,18 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   chasing the old 7-22 shape; the arm A/B/B2 results are in `docs/PROMPT-EVAL.md`.
   Numbers: `docs/PROMPT-EVAL.md` §Steering arms.
 
-- [ ] **modes↔model-switch chat-mode restore.** Mitigated but open. A 429 on
-  the chat model mid-`/chat` hops to its fallback twin, so `stillChatModel`
-  stays false and the exit-chat restore is skipped. Next action: narrow the
-  `stillChatModel` check in `base/pi/.pi/agent/extensions/modes/index.ts` to
-  also accept the chat model's fallback twin (compare against the
-  `rateLimitFallbacks` map); verify via `./check.sh`.
-  Trigger check (2026-10-09): the hop is map-driven — `model-switch.ts:388-389`
-  returns early when `rateLimitFallbacks` has no entry for the current model, and
-  the handler's own comment (322-325) says an empty map makes auto-fallback a
-  no-op. So it cannot fire on a profile whose map is empty (the one shipped here);
-  it is reachable wherever the map is populated, which is the shared-core case
-  that matters. Still worth fixing, deprioritizable for an attended profile.
+- [ ] **Gateway-level model failover (magpie).** The pi-side fallback stack was
+  deleted 2026-12 (`model-switch.ts`: status-driven twins, the text-driven
+  provider hop, `/use`, `/cycle`, `/models`). Decision: nothing in pi replaces
+  it — an unavailable or lapsed provider is handled at the gateway (magpie), not
+  by the harness. Until that lands, a lapsed OpenCode Go subscription means every
+  request 403s until a human changes the model, and `enabledModels` is curated to
+  `opencode-go/*`, so the `opencode` twin is not offered by the picker either. Next
+  action: decide magpie's failover semantics (per provider? per model id? does it
+  need the same-id guarantee the old `providerFallbacks` block gave?), then record
+  the outcome in `base/pi/README.md` §Model selection. The harness facts any such
+  work depends on are in `docs/GOTCHAS.md` (`after_provider_response` never fires
+  for a pre-stream HTTP error).
 
 - [x] **Moot — pwt removed 2026-11-18; there are no pushes to verify.** The gap that
   replaces it is recorded in the workmux entry above.

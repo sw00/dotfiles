@@ -1743,12 +1743,20 @@ check "public surface: no homelab/agentbox/Telegram deployment references" \
         '$DOTFILES/docs' '$DOTFILES/base/pi' '$DOTFILES/base/fish' \
         '$DOTFILES/pi-smoke.sh' >/dev/null 2>&1"
 
-# Regression guard for the "use <model>" false-positive bug.  Plain-text
-# input switching was removed entirely in 3ebbb2e (Telegram bridge now strips
-# the [telegram] prefix and pi handles /use as a slash command).  The only
-# guard we still need: the old (?:^|\s) mid-sentence form must never reappear.
-check_not "pi: model-switch has no mid-sentence (?:^|\s) anchor (false-positive source)" \
-    '\(\?:\^\|\\s\)' "$DOTFILES/base/pi/.pi/agent/extensions/model-switch.ts"
+# The custom model-fallback stack and two diagnostics-only extensions were removed
+# (2026-12). Their files must stay gone: re-creating one would re-introduce a guard
+# layer the docs no longer describe as attached. A loop, not `! ls <paths>`: ls exits
+# non-zero when ANY operand is missing, so the negation would only fail if every one
+# of them came back at once. The four deleted *.test.ts files are deliberately not
+# listed — a test file alone reintroduces no guard layer.
+check "pi: removed extensions stay removed (model-switch, no-powershell, edit-guardian)" \
+    bash -c 'for f in "$@"; do [ -e "$f" ] && exit 1; done; exit 0' bash \
+        "$DOTFILES/base/pi/.pi/agent/extensions/model-switch.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/no-powershell.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/edit-guardian.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/provider-fallback.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/platform-tools.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/edit-diagnostic.ts"
 
 # Regression guard for the guard layer itself. The unit tests verify that
 # infra-safety + /check mode correctly classify mutations vs. reads whichever
@@ -1771,9 +1779,6 @@ _TS_PIN_SETTLE_NOTIFY=10
 # /check's read-only allowlist: the decision logic lives in lib/ so it is drivable
 # without the harness (modes/index.ts imports typebox, which lib/ cannot resolve).
 _TS_PIN_CHECK_MODE=52
-# The fallback WIRING (event ordering, provenance, the down-provider latch) — the
-# pure helpers were tested while the handlers that own the bugs were not.
-_TS_PIN_MODEL_SWITCH=3
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -1785,29 +1790,6 @@ _ts_suite_count() {  # <test file in lib/> <expected pass count>
     [[ "$pass" == "$want" && "$tests" == "$want" && "$failed" == 0 && "$skipped" == 0 ]]
 }
 if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
-    if _full; then
-        # The provider fallback is TEXT-driven because a pre-stream HTTP error never
-        # produces after_provider_response: measured on opencode-go's subscription
-        # 403, which the status allowlist cannot see. Pure decision logic -> tested.
-        check "pi: provider-fallback tests pass" \
-            bash -c "cd '$DOTFILES/base/pi/.pi/agent/extensions' && node --experimental-strip-types --test lib/provider-fallback.test.ts"
-    else
-        _defer 1
-    fi
-    check_has "pi: provider fallback resolves the error text at turn_end" \
-        'pi.on\("turn_end"' "$DOTFILES/base/pi/.pi/agent/extensions/model-switch.ts"
-    # pi classifies some of these errors as non-retryable (its list names OpenCode
-    # Go's usage-limit errors), so the hop alone can leave the turn dead: this is
-    # the one-continuation guard that makes the first turn survive either way.
-    check_has "pi: a hop forces one continuation when pi will not retry" \
-        'agent_before_settle' "$DOTFILES/base/pi/.pi/agent/extensions/model-switch.ts"
-    check_has "pi: the provider hop can never loop on itself" \
-        'entry.to === provider' "$DOTFILES/base/pi/.pi/agent/extensions/lib/provider-fallback.ts"
-# Both recoveries must ask the same provenance question: an explicit `--model` on
-# this invocation is the user's choice, not a leftover twin to undo. The rate-limit
-# handler checked only in-process state, so a fresh process re-probed anyway.
-check "pi: both fallback recoveries honour an explicit --model" \
-    bash -c "[[ \$(grep -c 'shouldReprobePrimary({' '$DOTFILES/base/pi/.pi/agent/extensions/model-switch.ts') -eq 2 ]]"
     if _full; then
         check "pi: mutation-guard suite passes $_TS_PIN_MUTATION_GUARD/$_TS_PIN_MUTATION_GUARD (count pinned)" \
             _ts_suite_count mutation-guard.test.ts "$_TS_PIN_MUTATION_GUARD"
@@ -1829,13 +1811,8 @@ check "pi: both fallback recoveries honour an explicit --model" \
         # strip, curl without -o), so a case per escape is what keeps it honest.
         check "pi: check-mode allowlist suite passes $_TS_PIN_CHECK_MODE/$_TS_PIN_CHECK_MODE (count pinned)" \
             _ts_suite_count check-mode.test.ts "$_TS_PIN_CHECK_MODE"
-        # The two session_start recoveries must ask the same provenance question and
-        # a hop that failed must not latch its provider down: both were wrong and
-        # no test covered the wiring that owned them.
-        check "pi: model-switch wiring suite passes $_TS_PIN_MODEL_SWITCH/$_TS_PIN_MODEL_SWITCH (count pinned)" \
-            _ts_suite_count model-switch.test.ts "$_TS_PIN_MODEL_SWITCH"
     else
-        _defer 6
+        _defer 5
     fi
 else
     _skip "pi: mutation-guard suite passes $_TS_PIN_MUTATION_GUARD/$_TS_PIN_MUTATION_GUARD (count pinned)" \
@@ -1848,38 +1825,19 @@ else
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
     _skip "pi: check-mode allowlist suite passes $_TS_PIN_CHECK_MODE/$_TS_PIN_CHECK_MODE (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
-    _skip "pi: model-switch wiring suite passes $_TS_PIN_MODEL_SWITCH/$_TS_PIN_MODEL_SWITCH (count pinned)" \
-        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
 fi
 
-# edit-guardian appends a whitespace-/Unicode-escaped diagnostic when a built-in
-# edit fails to match (blank-line count, leading indent, unfolded non-ASCII).
-# The pure core lives in lib/ so it is testable and never auto-loaded as an
-# extension (root-level *.ts would be); assert the tests + the load split hold.
-if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
-    check_full "pi: edit-guardian diagnostic tests pass" \
-        bash -c "cd '$DOTFILES/base/pi/.pi/agent/extensions' && node --experimental-strip-types --test lib/edit-diagnostic.test.ts"
-else
-    _skip "pi: edit-guardian diagnostic tests pass" \
-        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
-fi
+        # The tool list is pi's: DEFAULT_TOOL_NAMES is read/bash/edit/write, and the
+        # modifier form adjusts that inherited set instead of replacing it, so this
+        # survives a change to DEFAULT_TOOL_NAMES either way. This replaces the
+        # deleted no-powershell extension: with powershell never active, the
+        # system-prompt builder cannot emit its "Use PowerShell for file
+        # operations..." guideline on macOS/Linux/WSL.
+        check_has "pi settings: powershell stays out of the default tool set" \
+            '\-powershell' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
-# pi registers the `powershell` builtin on every platform but it refuses to run
-# off Windows, and its presence in the active set makes the system-prompt builder
-# emit a "Use PowerShell for file operations..." guideline. The no-powershell
-# extension prunes it per-turn on non-win32 hosts (modes' tool gate re-adds it).
-check_has "pi: no-powershell extension gates on process.platform (win32 exempt)" \
-    'process\.platform' "$DOTFILES/base/pi/.pi/agent/extensions/no-powershell.ts"
-
-if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
-    check_full "pi: no-powershell platform-tools tests pass" \
-        bash -c "cd '$DOTFILES/base/pi/.pi/agent/extensions' && node --experimental-strip-types --test lib/platform-tools.test.ts"
-else
-    _skip "pi: no-powershell platform-tools tests pass" \
-        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
-fi
-
-check "pi: edit-guardian test lives in lib/ (never auto-loaded as an extension)" \
+# A root-level *.test.ts would be auto-loaded as an extension; suites live in lib/.
+check "pi: extension tests live in lib/ (never auto-loaded as an extension)" \
     bash -c "! ls '$DOTFILES/base/pi/.pi/agent/extensions'/*.test.ts >/dev/null 2>&1"
 
 # A path-less recursive search (pi's grep/find with no path — i.e. how a repo is
@@ -1913,27 +1871,13 @@ with open('$DOTFILES/base/pi/.pi/agent/settings.desired.json') as f:
     s = json.load(f)
 bail_free([s.get('defaultModel', '')], 'settings.json:defaultModel')
 bail_free(s.get('enabledModels', []), 'settings.json:enabledModels')
-rl = s.get('rateLimitFallbacks', {})
-bail_free(list(rl.keys()), 'settings.json:rateLimitFallbacks keys')
-bail_free(list(rl.values()), 'settings.json:rateLimitFallbacks values')
-
-# Fallback trigger statuses must stay within the capacity/limit allowlist —
-# a stray 400/401/500 would misroute normal errors onto the metered twin.
-allowed_statuses = {402, 403, 429, 503, 529}
-fps = s.get('rateLimitFallbackStatuses')
-if fps is not None:
-    if not isinstance(fps, list) or not fps:
-        sys.stderr.write('rateLimitFallbackStatuses must be a non-empty list\\n')
+# The custom fallback stack is gone (model-switch.ts deleted): these keys had no
+# reader but that extension, so a resurrected one must not look configured.
+for dead in ('rateLimitFallbacks', 'rateLimitFallbackStatuses',
+             'rateLimitFallbackRecoveryCooldownSec', 'providerFallbacks'):
+    if dead in s:
+        sys.stderr.write('dead fallback key back in settings.json: %s\\n' % dead)
         sys.exit(1)
-    for n in fps:
-        if not (isinstance(n, int) and n in allowed_statuses):
-            sys.stderr.write('settings.json:rateLimitFallbackStatuses illegal entry: %r\\n' % (n,))
-            sys.exit(1)
-
-cd = s.get('rateLimitFallbackRecoveryCooldownSec')
-if cd is not None and not (isinstance(cd, int) and cd > 0):
-    sys.stderr.write('settings.json:rateLimitFallbackRecoveryCooldownSec must be a positive int\\n')
-    sys.exit(1)
 \""
 
 
@@ -2183,32 +2127,6 @@ if len({d, w, m}) != 1:
     sys.stderr.write('daily driver forked: settings=%r worker=%r summary=%r\\n' % (d, m, w))
     sys.exit(1)
 \""
-
-# The provider-fallback map must point a real provider at a DIFFERENT one, and
-# the committed default must not be a twin — an automatic hop does not persist
-# (extension-facing pi.setModel passes no `persist`), so a twin sitting in
-# defaultModel means either a deliberate /use or a pi upgrade that started
-# persisting; both deserve a human look, not a silent commit.
-check "pi: provider fallback maps a provider to a different one" \
-    bash -c "python3 -c \"
-import json, sys
-s = json.load(open('$DOTFILES/base/pi/.pi/agent/settings.desired.json'))
-pf = s.get('providerFallbacks') or {}
-if not pf:
-    sys.exit(1)
-twins = set()
-for prov, entry in pf.items():
-    to = entry.get('to')
-    if not to or to == prov or not entry.get('match'):
-        sys.stderr.write('bad providerFallbacks entry: %r -> %r\\n' % (prov, entry))
-        sys.exit(1)
-    twins.add(to)
-default = s.get('defaultModel', '')
-qualified = s.get('defaultProvider', '') + '/' + default
-if qualified.split('/')[0] in twins:
-    sys.stderr.write('defaultModel %r is a fallback twin, not a primary\\n' % default)
-    sys.exit(1)
-\"" 
 
 # Every agent pins a model, and the roster table documents each role. A pin
 # swapped in an agent file but not reflected in the README — or a row left
@@ -3897,9 +3815,13 @@ _CCSN_PROJ="$DOTFILES/.cc-safety-net/rules/rule.json"
 _CCSN_BOOK="$DOTFILES/.cc-safety-net/rules/dotfiles-rules/rulebook.json"
 check "safety: L3 user config ships in base/cc-safety-net (stowed, reviewable)" \
     test -f "$_CCSN_RULE"
-# Probe B: shell tools are declarable, so no adapter is needed to put pi-hypa's shell
-# tool under L3 — but only the DECLARED ones are covered, which is why it is asserted.
-check_has "safety: L3 declares the hypa shell tool (probe B)" \
+# Probe B: the stowed user rule config DECLARES "hypa_shell" as a shell tool. Measured on
+# cc-safety-net 2.8.1's pi adapter (2026-12): the declaration is ignored — under the
+# project scope `bash` + `git reset --hard` blocks and `hypa_shell` + the same command
+# is allowed, because the adapter's own shell map is exactly bash + powershell. The
+# assertion stays because the declaration is what a non-pi adapter reads, but it
+# proves intent, not coverage. Coverage is written down in docs/AGENT-SAFETY.md (L3).
+check_has "safety: L3 declares the hypa shell tool (declared only, see AGENT-SAFETY L3)" \
     '"hypa_shell"' "$_CCSN_RULE"
 check_not "safety: L3 pins its rulebooks (no floating #main/#master/#HEAD)" \
     '#\((main|master|HEAD)\)' "$_CCSN_RULE"

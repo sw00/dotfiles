@@ -3,6 +3,7 @@
   "defaultModel": "deepseek-v4.1-flash",
   "hideThinkingBlock": true,
   "defaultThinkingLevel": "high",
+  "defaultTools": ["-powershell"],
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
     "opencode-go/glm-5.3-flash",
@@ -10,23 +11,10 @@
     "opencode-go/glm-5.3",
     "opencode-go/hy4"
   ],
-  "rateLimitFallbacks": {},
-  "rateLimitFallbackStatuses": [
-    429,
-    529,
-    503
-  ],
-  "rateLimitFallbackRecoveryCooldownSec": 120,
   "compaction": {
     "modelOverrides": {
       "opencode-go/glm-5.3": { "reserveTokens": 250000 },
       "opencode/glm-5.3": { "reserveTokens": 250000 }
-    }
-  },
-  "providerFallbacks": {
-    "opencode-go": {
-      "to": "opencode",
-      "match": ["active OpenCode Go subscription"]
     }
   },
   "extensions": [

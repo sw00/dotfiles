@@ -5,8 +5,8 @@
  * ./mutation-guard.ts, which imports `@earendil-works/pi-ai` and `typebox`
  * (neither resolves from this repo under `node --experimental-strip-types`).
  * So the allowlist lives here — no pi, no IO — and the extension keeps the
- * wiring, the same split as edit-guardian.ts ↔ lib/edit-diagnostic.ts and
- * infra-safety.ts ↔ lib/mutation-guard.ts. Test: ./check-mode.test.ts.
+ * wiring, the same split as infra-safety.ts ↔ lib/mutation-guard.ts and
+ * publish-guard.ts ↔ lib/publish-scan.ts. Test: ./check-mode.test.ts.
  *
  * Two layers, in this order:
  *   1. `domain.issues` — CLIs that have their own guard extension (aws,

@@ -8,6 +8,12 @@
  * every skill silently vanished from the prompt while `/skill:<name>` kept
  * working — nothing warned. Same bug as lean-ctx issue #2260.
  *
+ * pi 1.7.0 softened this upstream: `core/system-prompt.js` now falls back to an
+ * `indirect` hint when read/bash are SELECTED but hidden, so the skills block
+ * survives hiding on its own. What remains is the duplicate declarations —
+ * without this file the model sees both `bash` and `hypa_shell`, `read` and
+ * `hypa_read`. That is the job now.
+ *
  * Hiding is the documented alternative to removing: `prepareLoadout` returns
  * `hiddenDeclarations` — active tools whose declarations requests leave out
  * while they stay active and callable (pi `core/extensions/types.d.ts`,

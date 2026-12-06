@@ -429,8 +429,8 @@ test("4a: SHELL_TOOLS is declared exactly once, in lib/shell-tools.ts", () => {
   // single declaration and that both hooks read it.
   //
   // A "declaration" is a const/let/var bound to an array literal naming both
-  // tools. Test files are exempt: platform-tools.test.ts lists tool names as
-  // pruning FIXTURES, which is data, not a gate.
+  // tools. Test files are exempt: a suite lists tool names as FIXTURES, which is
+  // data, not a gate.
   const PAIR_DECL = /\b(?:const|let|var)\s+\w+\s*(?::[^=]+?)?=\s*(?:new\s+Set(?:<[^>]*>)?\s*\(\s*)?\[([^\]]*)\]/g;
   const declaresPair = (text: string) =>
     [...text.matchAll(PAIR_DECL)].some(
