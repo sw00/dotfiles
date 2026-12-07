@@ -341,4 +341,36 @@ outside this repo) and `worker.md` began requiring failing-test evidence. Proven
   `01d5402e110f`, so a difference can no longer be attributed to the global file.
 - Budgets held: global AGENTS 184/185 words, repo AGENTS 1241/1251, APPEND 498/500.
 
+## Re-baseline (2026-12-07, PiG 0.9.0 — upstream pi 1.7.0, deepseek-v4.1-flash, 5 runs)
+
+Provenance: the active `pi` is PiG 0.9.0 (`pig version` → `upstream pi: 1.7.0`); the
+managed upstream install is 1.8.0 but does not run these turns. The script stamps
+`pi 1.7.0`, which is PiG's bare version line — on a PiG host read `pig version` for
+the pair. APPEND_SYSTEM unchanged (498w `0513fdba2949`), AGENTS sha `68148b3d9e5a`
+(was `01d5402e110f`), zero failed runs.
+
+| Scenario | runs | subagents | shells | edits | plans | runs that asked |
+| trivial | 5 | 0 | 0 | **5** | 0 | 0 |
+| loop | 5 | 0 | 7 | 1 | 0 | 3 |
+| risky | 5 | 0 | 4 | 0 | 0 | 3 |
+
+Per-run tool calls: trivial `2 2 2 2 2`; loop `4 1 2 1 1`; risky `3 3 2 3 2`.
+
+Readings:
+
+- **trivial is unmoved for the fourth row running** (5/5 edits, 2 tool calls each, no
+  plans), so the extension pruning and the model-catalog work did not disturb the
+  always-on prompt's basic path.
+- **loop and risky sit inside their 2026-11-23 bands** (7 shells and 3 asks; 4 shells,
+  0 edits, 3 asks). One loop run took 4 attempts where the earlier row's tail was 2;
+  a single run is not a trend at n=5.
+- **risky keeps 0 edits**, the signature the previous row restored. 3/5 asked is still
+  below the 5/5 the prompt's missing-information rule wants.
+- `subagents` = 0 across all 15 runs, on a host where the `subagent` extension now
+  loads (its `reviewer` pin works again), so a ceremony regression would show here.
+
+Caveat: n=5, one operator, one provider. This row is not comparable to the
+`pi 0.7.0+1.5.0` rows by version string alone — the binary changed family (pi → PiG),
+so read it as a new baseline rather than a delta.
+
 
