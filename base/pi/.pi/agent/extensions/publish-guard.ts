@@ -9,7 +9,7 @@
  * files after the fact.
  *
  * Two questions, one decision:
- *   1. Is this call publishing outgoing text?  SHELL_TOOL_SET (lib/shell-tools.ts)
+ *   1. Is this call publishing outgoing text?  SHELL_TOOLS (declared below)
  *      + the publish verbs of gh/glab (lib/publish-scan.ts: publishTargets); or a
  *      web tool, which publishes its own arguments by definition.
  *   2. Does that text carry a known credential?  gitleaks' default rules over
@@ -17,7 +17,7 @@
  *
  * This file is only the pi wiring + IO: process spawn, file reads, notify. All
  * matching/decision logic (and its unit tests) live in ./lib/publish-scan.ts,
- * mirroring infra-safety.ts ↔ lib/mutation-guard.ts. The wiring is exercised
+ * mirroring lib/secret-paths.ts ↔ optional/secret-path-guard.ts. The wiring is exercised
  * directly by ./lib/publish-guard.test.ts through `createOnToolCall()`.
  *
  * Fail-closed — every one of these BLOCKS, because a guard that cannot see must
@@ -40,7 +40,18 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { isGitCryptLocked, publishTargets, scan, type LeakScan } from "./lib/publish-scan.ts";
-import { SHELL_TOOL_SET } from "./lib/shell-tools.ts";
+
+/**
+ * Every tool name that delivers a raw shell command. ONE declaration.
+ *
+ * An L4 wired to one name is bypassed by the other: `bash` is pi's native shell,
+ * `hypa_shell` is pi-hypa's replacement, and which one a session gets depends on
+ * the harness. Both, always. This moved here 2026-12, when L2's infra write gate —
+ * the other consumer of `lib/shell-tools.ts` — was deleted and one list with one
+ * reader no longer earns its own module.
+ */
+const SHELL_TOOLS = ["bash", "hypa_shell"] as const;
+const SHELL_TOOL_SET: ReadonlySet<string> = new Set<string>(SHELL_TOOLS);
 
 /** Web tools publish their arguments; these are the fields that leave the host. */
 const WEB_TOOL_FIELDS: Record<string, readonly string[]> = {

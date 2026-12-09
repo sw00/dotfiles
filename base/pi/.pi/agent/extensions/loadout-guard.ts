@@ -25,11 +25,11 @@
  * `grep`/`find`/`ls` are in the list for `--tools` runs that switch them on;
  * they are not default-active, so a plain session never hides anything extra.
  *
- * Safety is unchanged: `bash` stays gated — `SHELL_TOOLS` in
- * ./lib/shell-tools.ts lists it beside `hypa_shell`, and pi-hypa's `tool_call`
+ * Safety is unchanged: `bash` stays named — the one `SHELL_TOOLS` list in
+ * ./publish-guard.ts carries it beside `hypa_shell`, and pi-hypa's `tool_call`
  * rewrite hook is registered in every mode. The one delta: a model that
- * hallucinates a call to the undeclared-but-active `bash` reaches a gated shell
- * instead of an unknown-tool error.
+ * hallucinates a call to the undeclared-but-active `bash` reaches a shell that
+ * L3 (cc-safety-net) still classifies, so it is gated, just not by this repo.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

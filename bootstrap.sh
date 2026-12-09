@@ -971,6 +971,44 @@ _prune_dangling_stow_links() {
     return 0
 }
 
+_ensure_ccsn_config() {
+    # cc-safety-net opens its user policy with O_NOFOLLOW, so a stow SYMLINK makes
+    # the entire user scope inert: `ccsn doctor` reports "Unable to access user
+    # policy filesystem safely", `Effective rules: (none)`, and every rulebook the
+    # rule config names never loads. Measured 2026-12 as a controlled pair — the
+    # same bytes as a real file read Configured, as a symlink Invalid — so this is
+    # not a guess about the 0700 log dir or the compile cache.
+    #
+    # base/cc-safety-net is therefore tracked SOURCE only: it is not a stow package
+    # (see its .stow-local-ignore), and this writes real copies, the same pattern as
+    # gpg-agent.conf. The vendored rulebooks ride along, so a fresh host needs no
+    # network and `ccsn rule add` is not a bootstrap step. Idempotent: rewrites only
+    # a symlink or a byte that differs from the tracked source, which is also the
+    # drift signal check.sh asserts.
+    local src="$DOTFILES/base/cc-safety-net/.cc-safety-net"
+    local dst="$HOME/.cc-safety-net"
+    [[ -d "$src" ]] || return 0
+    # A symlink at the ROOT is the same trap one level up, and the worst one: a folded
+    # `~/.cc-safety-net -> repo` link makes mkdir and cmp succeed through it, so the
+    # copies below would land in the tracked tree and the live scope would still be a
+    # symlink. Remove it before anything writes.
+    if [[ -L "$dst" ]]; then
+        rm -f "$dst"
+        log "replaced ~/.cc-safety-net (was a symlink into the repo)"
+    fi
+    mkdir -p "$dst"
+    local rel
+    while IFS= read -r -d '' rel; do
+        rel="${rel#"$src"/}"
+        mkdir -p "$dst/$(dirname "$rel")"
+        if [[ -L "$dst/$rel" ]] || ! cmp -s "$src/$rel" "$dst/$rel" 2>/dev/null; then
+            rm -f "$dst/$rel"
+            cp "$src/$rel" "$dst/$rel"
+            log "wrote ~/.cc-safety-net/$rel (cc-safety-net cannot read a symlink)"
+        fi
+    done < <(find "$src" -type f -print0)
+}
+
 stow_dir() {
     # stow_dir <package-parent-dir> [explicit packages...]
     # Auto-discovers top-level packages if none given. No-ops if dir missing.
@@ -1323,6 +1361,10 @@ main() {
     else
         warn "no host-specific configs for '$host' (expected $DOTFILES/hosts/$host)"
     fi
+
+    # 2b-ter. L3's user policy must be REAL files, not stow links: cc-safety-net
+    # opens it with O_NOFOLLOW and silently drops the whole user scope otherwise.
+    _ensure_ccsn_config
 
     # 2b-bis. pi settings: the live file must be host-local. This is a FALLBACK,
     # not the main path: stow -R already drops a dangling legacy link (the commit

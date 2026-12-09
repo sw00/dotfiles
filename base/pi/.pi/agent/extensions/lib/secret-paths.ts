@@ -22,7 +22,7 @@
  *
  * pi-free and IO-free, so it runs standalone under
  * `node --experimental-strip-types --test` (see ./secret-paths.test.ts). The
- * wiring is three lines in ../infra-safety.ts, mirroring
+ * wiring is three lines in ../optional/secret-path-guard.ts, mirroring
  * publish-guard.ts ↔ lib/publish-scan.ts.
  *
  * Fail-closed: a path this module cannot resolve (a non-string, or a relative

@@ -209,7 +209,7 @@ set_bolt() {
 set_pig() {
     # PiG only. Identity decides WHICH Go rewrite this is: the impostor prints a
     # bare version and has no extension system, so flipping it in silently drops
-    # infra-safety and the rest of the stack. How identity is read changed with
+    # the safety extensions and the rest of the stack. How identity is read changed with
     # 0.9 — the probes below carry that reasoning, not this comment.
     if [ -x "$bin_dir/pig" ]; then
         pig_bin=$bin_dir/pig

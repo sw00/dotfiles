@@ -10,14 +10,15 @@
 # `bash` stay active. That matters — pi renders the <skills> section only while a
 # builtin read or bash is active (measured 2026-12: `-xt read,bash` drops the
 # block, `-xt read` keeps it). `AskClaude` is listed because it accepts
-# `mode: "full"`; `infra_mode` because every guard is meant to stay locked.
+# `mode: "full"`.
 #
 # What is lost, and accepted: this is per-invocation, not session-persistent, so
-# there is no `[CHECK MODE]` prompt framing and no mid-session toggle. It also
-# does NOT force the infra guard to locked — `/infra-arm` still does that, and
-# nothing here makes a locked guard read-only. Use Ctrl+P for the /chat model.
+# there is no `[CHECK MODE]` prompt framing and no mid-session toggle. It also says
+# nothing about infrastructure: `aws`/`terraform`/`gcloud` mutations are denied by
+# L3 (cc-safety-net) on `hypa_shell` and `bash` alike, so there is no separate arm
+# step to avoid — see docs/AGENT-SAFETY.md §2 L3. Use Ctrl+P for the /chat model.
 #
 # Usage: pi-check [pi args...]
-function pi-check --description 'Start pi read-only (no edit/write/AskClaude/subagent/infra_mode)'
-    command pi -xt edit,write,AskClaude,subagent,infra_mode $argv
+function pi-check --description 'Start pi read-only (no edit/write/AskClaude/subagent)'
+    command pi -xt edit,write,AskClaude,subagent $argv
 end

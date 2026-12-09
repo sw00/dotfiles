@@ -1798,18 +1798,27 @@ check "pi: removed extensions stay removed (model-switch, no-powershell, edit-gu
         "$DOTFILES/base/pi/.pi/agent/extensions/lib/platform-tools.ts" \
         "$DOTFILES/base/pi/.pi/agent/extensions/lib/edit-diagnostic.ts"
 
-# Regression guard for the guard layer itself. The unit tests verify that
-# infra-safety correctly classifies mutations vs. reads whichever shell tool the
-# session actually has: lib/mutation-guard.ts exports ONE SHELL_TOOLS constant
-# ("bash" + "hypa_shell") and the gate reads it, so the gate is neither
-# hypa-only nor bash-only.
-#
+# L2's infra write gate was deleted 2026-12 (the safety section below says why):
+# cc-safety-net's rulebooks cover the same CLIs on the same shell tool, so keeping
+# both meant two implementations of one policy and the hand-maintained diff between
+# them. The files must stay gone; the secret-path half survives as
+# optional/secret-path-guard.ts + lib/secret-paths.ts.
+check "pi: the L2 infra write gate stays removed (cc-safety-net owns the CLIs)" \
+    bash -c 'for f in "$@"; do [ -e "$f" ] && exit 1; done; exit 0' bash \
+        "$DOTFILES/base/pi/.pi/agent/extensions/optional/infra-safety.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/mutation-guard.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/mutation-guard.test.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/classify.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/infra-tables.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/shell-parse.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/script-expand.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/shell-tools.ts"
+
 # A green `node --test` summary is not evidence: a suite whose cases all SKIP, or a
 # runner that counted nothing, still exits 0 while passing nothing. So the pass
 # count itself is pinned, and `# tests`/`# fail`/`# skipped` have to agree with it —
 # a case that silently stopped running cannot be laundered through a green summary.
 # Re-pin a count only when the test file gained cases deliberately.
-_TS_PIN_MUTATION_GUARD=36
 _TS_PIN_PUBLISH_SCAN=33
 _TS_PIN_PUBLISH_GUARD=18
 # L2's file-tool half: the secret-path predicate and the tool list it gates.
@@ -1828,8 +1837,6 @@ _ts_suite_count() {  # <test file in lib/> <expected pass count>
 }
 if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
     if _full; then
-        check "pi: mutation-guard suite passes $_TS_PIN_MUTATION_GUARD/$_TS_PIN_MUTATION_GUARD (count pinned)" \
-            _ts_suite_count mutation-guard.test.ts "$_TS_PIN_MUTATION_GUARD"
         # L4's pure core: the publish decision (which calls publish, and whether the
         # outgoing text carries a credential) is hermetic and separately counted, so a
         # guard that stopped scanning or a suite that stopped running is visible.
@@ -1844,11 +1851,9 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
         check "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
             _ts_suite_count publish-guard.test.ts "$_TS_PIN_PUBLISH_GUARD"
     else
-        _defer 4
+        _defer 3
     fi
 else
-    _skip "pi: mutation-guard suite passes $_TS_PIN_MUTATION_GUARD/$_TS_PIN_MUTATION_GUARD (count pinned)" \
-        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
     _skip "pi: publish-scan suite passes $_TS_PIN_PUBLISH_SCAN/$_TS_PIN_PUBLISH_SCAN (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
     # Same gap, same reason: without this line the wiring suite vanished silently
@@ -2107,8 +2112,8 @@ check "pi: the modes extension stays removed (flags + pi-check alias replace it)
         "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts" \
         "$DOTFILES/base/pi/.pi/agent/extensions/lib/check-mode.ts" \
         "$DOTFILES/base/pi/.pi/agent/extensions/lib/check-mode.test.ts"
-check_has "fish: pi-check is the read-only posture (indirect writers + infra_mode hidden)" \
-    '\-xt edit,write,AskClaude,subagent,infra_mode' "$DOTFILES/base/fish/.config/fish/functions/pi-check.fish"
+check_has "fish: pi-check is the read-only posture (indirect writers hidden)" \
+    '\-xt edit,write,AskClaude,subagent' "$DOTFILES/base/fish/.config/fish/functions/pi-check.fish"
 
 # kimi left the roster (2 cycle entries) and /chat's model pin. One of the two
 # entries (`opencode-go/kimi-k2.6`) no longer existed, so every pi start warned
@@ -2179,8 +2184,8 @@ if missing:
 # Agents must request the hypa tools, not the builtins they replace: pi-hypa's
 # replace filter drops a builtin only when its hypa twin is in the SAME tool
 # list, so an agent asking for `bash` gets native bash. That is still gated —
-# SHELL_TOOLS in lib/mutation-guard.ts lists "bash" and "hypa_shell", and the
-# infra write-gate and the publish guard both read that one list — but the hypa
+# SHELL_TOOLS in publish-guard.ts lists "bash" and "hypa_shell", and the publish
+# guard reads that one list — but the hypa
 # twin is what the rest of the stack (paths, truncation) is
 # written against, so the agent lists stay hypa-only. The web-access extension's
 # tools are the one exception, and only the research agent names them: without a
@@ -2493,12 +2498,12 @@ check_not "pi settings: template declares no lastChangelogVersion (per-host stat
 # what matters is that `extensions` holds EXACTLY this decision (an added entry is a
 # second disable the template did not intend).
 # The load entry is the OPTIONAL axis. pi discovers only extensions/*.ts and
-# extensions/*/index.ts, so moving infra-safety under extensions/optional/ made it
-# opt-in: this list is how a laptop opts in, and the agentbox profile is how an
-# appliance opts out. Paths are agentDir-relative because pi resolves them against
+# extensions/*/index.ts, so moving the secret-path guard under extensions/optional/
+# made it opt-in: this list is how a laptop opts in, and the agentbox profile is how
+# an appliance opts out. Paths are agentDir-relative because pi resolves them against
 # ~/.pi/agent itself (and persists them in that form).
 check "pi settings: the template's extensions list is exactly [-builtin:usage + the optional axis]" \
-    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("extensions") == ["-builtin:usage", "extensions/optional/infra-safety.ts"] else 1)' \
+    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("extensions") == ["-builtin:usage", "extensions/optional/secret-path-guard.ts"] else 1)' \
     "$_PI_SETTINGS_TEMPLATE"
 # ...and each of those load entries must resolve. pi drops a missing path with NO
 # diagnostic, so a typo or a second move would silently remove L2 from every host
@@ -3363,8 +3368,8 @@ if command -v pi-use >/dev/null 2>&1; then
     # Identity is what a bin dir cannot fake. Until 0.8 the banner discriminated
     # (<pig>+<pi> vs the impostor's bare 1.5.0); 0.9 prints a bare version too, so
     # the fixture below answers no `version` line either — both shapes must be
-    # refused. Flipping the impostor in drops infra-safety and the rest of the
-    # extension stack silently, so the refusal must name it.
+    # refused. Flipping the impostor in drops the secret-path guard and the rest of
+    # the extension stack silently, so the refusal must name it.
     check_full "pi-use: pig flip refuses a binary with no PiG identity (names the impostor, nothing changed)" bash -c '
         tmp=$(mktemp -d); trap "rm -rf \"$tmp\"" EXIT
         mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/toolbin"
@@ -3778,18 +3783,22 @@ check_has "safety: the spec records the measured bypass (probeA.sh, residual 5)"
 check_not "safety: the contract cites no host-local plan (.pi/plans is scratch)" \
     '\.pi/plans' "$_SAFETY_SPEC"
 
-# L2 — the infra write gate. ONE shell-tool declaration (lib/shell-tools.ts) feeds
-# both gates, so a session whose shell arrives as `bash` (any harness without
-# pi-hypa's replace mode) is gated too; a hook that hard-codes hypa_shell leaves it
-# decorative there, and a second copy drifts silently.
-check_has "safety: L2 declares SHELL_TOOLS once, in lib/shell-tools.ts" \
-    '^export const SHELL_TOOLS' "$_EXT/lib/shell-tools.ts"
-check_has "safety: the gate re-exports the shared declaration" \
-    'SHELL_TOOLS' "$_EXT/lib/mutation-guard.ts"
+# L2 — the secret-path gate, now the only custom guard. The infra write gate
+# (infra-safety.ts + lib/{mutation-guard,classify,infra-tables,shell-parse,
+# script-expand,shell-tools}.ts) was deleted 2026-12: L3's rulebooks fire on
+# `hypa_shell` itself and read the script body, so the verb tables were a second
+# implementation of one policy. Measured before deleting — `terraform destroy`,
+# `aws s3 rm s3://…`, `gcloud projects delete` and `sh /tmp/probeA.sh` all block
+# through the pi adapter, on `hypa_shell` exactly as on `bash`.
+#
+# The shell-tool list now lives in publish-guard.ts, its only remaining reader. It
+# is asserted there because an L4 wired to one shell name is bypassed by the other.
+check_has "safety: SHELL_TOOLS is declared once, in publish-guard.ts" \
+    'const SHELL_TOOLS = \["bash", "hypa_shell"\] as const' "$_EXT/publish-guard.ts"
 _sh_only=$(grep -rlE 'isToolCallEventType\([[:space:]]*["'"'"']hypa_shell' \
     "$_EXT"/*.ts "$_EXT"/optional/*.ts 2>/dev/null || true)
 [[ -n "$_sh_only" ]] && printf '      %s\n' "$_sh_only"
-check "safety: L2 gates no tool name only (no hook hard-codes hypa_shell)" \
+check "safety: no hook hard-codes hypa_shell (both shells stay gated)" \
     test -z "$_sh_only"
 # The optional axis is one DIRECTORY, because that is how a downstream appliance
 # strips it: `rm -rf extensions/optional`. A root-level extension importing from
@@ -3800,12 +3809,9 @@ _opt_imported=$(grep -rnE "(from|import)[[:space:]]*\(?[[:space:]]*['\"]\./optio
 [[ -n "$_opt_imported" ]] && printf '      %s\n' "$_opt_imported"
 check "pi extensions: nothing in the required core imports from optional/" \
     test -z "$_opt_imported"
-# 4e: a script body is inspected, not its filename — `sh /tmp/probeA.sh` was the
-# measured bypass, and an unreadable/oversize body classifies as unknown (blocked).
-check_has "safety: L2 inspects shell script bodies (expandScripts, 4e)" \
-    '^export { expandScripts }' "$_EXT/lib/classify.ts"
-check_has "safety: the script walk itself lives in script-expand.ts (4e)" \
-    '^export function expandScripts' "$_EXT/lib/script-expand.ts"
+# 4e used to be L2's job (expandScripts). L3 does it now: it reads a script the
+# command names, and refuses an unverifiable pipe (`cat x | sh`). Measured 2026-12
+# before deleting lib/script-expand.ts and lib/shell-parse.ts.
 
 # L2's second half — the secret-path gate (owner decision 2026-11-16, spec §2.1a,
 # §5). Probe E measured the gap: L3 allows `hypa_read` of secrets/env.fish, because
@@ -3815,7 +3821,7 @@ check_has "safety: the script walk itself lives in script-expand.ts (4e)" \
 # file tool and no shell tool, the pure suite runs with a pinned count, and the
 # decision is driven end to end (deny the credential store, allow the corpus).
 check "safety: L2 wires the secret-path gate to the FILE tools only" bash -c '
-    ext="$1/optional/infra-safety.ts"; mod="$1/lib/secret-paths.ts"
+    ext="$1/optional/secret-path-guard.ts"; mod="$1/lib/secret-paths.ts"
     grep -q "secretPathBlock(event.toolName" "$ext" || exit 1
     for t in read hypa_read grep hypa_grep find hypa_find edit write; do
         grep -qE "^  \"$t\",\$" "$mod" || exit 1
@@ -3858,22 +3864,24 @@ check_not "safety: L4 does not borrow the pre-commit identifier corpus" \
 check_not "safety: L4's pure core does not borrow the identifier corpus either" \
     'leak-patterns' "$_EXT/lib/publish-scan.ts"
 
-# L3 — cc-safety-net. Its config and rules are STOWED from base/cc-safety-net so an
-# edit is a reviewable diff, and its rulebooks are pinned to a commit: a floating
-# `#main` means the rules that run are whatever upstream pushed that morning.
+# L3 — cc-safety-net. Its config and rules are TRACKED in base/cc-safety-net, and
+# written out as REAL files by bootstrap (_ensure_ccsn_config) — never stowed: the
+# loader opens the policy with O_NOFOLLOW and a symlink makes the whole user scope
+# inert. Rulebooks are pinned to a commit: a floating `#main` means the rules that run
+# are whatever upstream pushed that morning.
 _CCSN_BASE="$DOTFILES/base/cc-safety-net/.cc-safety-net"
 _CCSN_RULE="$_CCSN_BASE/rules/rule.json"
 _CCSN_PROJ="$DOTFILES/.cc-safety-net/rules/rule.json"
 _CCSN_BOOK="$DOTFILES/.cc-safety-net/rules/dotfiles-rules/rulebook.json"
-check "safety: L3 user config ships in base/cc-safety-net (stowed, reviewable)" \
+check "safety: L3 user config ships in base/cc-safety-net (tracked source, reviewable)" \
     test -f "$_CCSN_RULE"
-# Probe B: the stowed user rule config DECLARES "hypa_shell" as a shell tool. Measured on
-# cc-safety-net 2.8.1's pi adapter (2026-12): the declaration is ignored — under the
-# project scope `bash` + `git reset --hard` blocks and `hypa_shell` + the same command
-# is allowed, because the adapter's own shell map is exactly bash + powershell. The
-# assertion stays because the declaration is what a non-pi adapter reads, but it
-# proves intent, not coverage. Coverage is written down in docs/AGENT-SAFETY.md (L3).
-check_has "safety: L3 declares the hypa shell tool (declared only, see AGENT-SAFETY L3)" \
+# The user rule config DECLARES "hypa_shell" as a command tool. Measured 2026-12 on
+# 2.8.1's pi adapter: the adapter routes an unknown tool name down its `unknown` path,
+# and the core then promotes a name found in `command_tools` to a real command
+# invocation — so `hypa_shell` + `terraform destroy` blocks (probe, docs/AGENT-SAFETY
+# L3). The declaration is load-bearing, not intent: it is the only thing that makes a
+# `hypa_*` call a command, and it is what a non-pi adapter would read.
+check_has "safety: L3 declares the hypa shell tool (its promotion to a command)" \
     '"hypa_shell"' "$_CCSN_RULE"
 check_not "safety: L3 pins its rulebooks (no floating #main/#master/#HEAD)" \
     '#\((main|master|HEAD)\)' "$_CCSN_RULE"
@@ -3923,17 +3931,22 @@ for p in json.load(open(sys.argv[1])).get('packages', []):
     if p.startswith('npm:cc-safety-net'):
         print(p); break
 " "$DOTFILES/base/pi/.pi/agent/settings.desired.json")
-# Run whenever ANY of the two files is already a stow link: that is the difference
-# between "not installed on this host" (skip, with the reason) and a half-stowed
-# tree, where the second file is cc-safety-net's own copy and rule edits stop being
-# visible to git — a drift this check must catch, not skip.
-if [ -L "$_CCSN_LIVE/rules/rule.json" ] || [ -L "$_CCSN_LIVE/policy.json" ]; then
-    check "safety: the live L3 config is the stow link into base/cc-safety-net" \
-        bash -c 'for f in policy.json rules/rule.json; do
-            l="$1/$f"
-            [ -L "$l" ] || exit 1
-            [ "$(readlink -f "$l")" = "$2/$f" ] || exit 1
-        done' _ "$_CCSN_LIVE" "$_CCSN_BASE"
+# Run whenever either live file exists at all: present-but-drifted and
+# present-as-a-symlink are both failures worth naming, and absence is the only
+# state that means "not provisioned on this host".
+if [ -e "$_CCSN_LIVE/rules/rule.json" ] || [ -L "$_CCSN_LIVE/rules/rule.json" ] \
+    || [ -e "$_CCSN_LIVE/policy.json" ] || [ -L "$_CCSN_LIVE/policy.json" ]; then
+    # Real files, byte-identical to the tracked source, with the vendored rulebooks.
+    # A stow SYMLINK anywhere here makes the whole user scope inert — cc-safety-net
+    # opens the policy with O_NOFOLLOW and then reports "Unable to access user policy
+    # filesystem safely" (measured 2026-12: the same bytes as a real file read
+    # Configured, as a symlink Invalid). A missing rulebook is the other failure:
+    # the scope goes Invalid naming the file, and `rule tool list` still shows the
+    # declared command tool, which is how a half-configured layer looks healthy.
+    check "safety: the live L3 config is a real copy of base/cc-safety-net" \
+        bash -c 'find "$1" -type l | grep -q . && exit 1
+            diff -r --exclude=logs --exclude=compile-cache "$2" "$1" >/dev/null' \
+            _ "$_CCSN_LIVE" "$_CCSN_BASE"
     # Probe C: a declared `npm:` package is auto-installed into <agent-dir>/npm. The
     # pin is only real if the INSTALLED copy matches it, or L3 runs older rules than
     # the file this repo asserts.
@@ -3967,8 +3980,8 @@ process.exit(deny.kind === "deny" && allow.kind === "allow" ? 0 : 1);
             "cc-safety-net is not installed under ~/.pi/agent/npm"
     fi
 else
-    _skip "safety: the live L3 config is the stow link into base/cc-safety-net" \
-        "base/cc-safety-net is not stowed on this host (stow --restow --no-folding -d base -t ~ cc-safety-net)"
+    _skip "safety: the live L3 config is a real copy of base/cc-safety-net" \
+        "L3 user config is not provisioned on this host (bootstrap.sh _ensure_ccsn_config)"
     _skip "safety: the installed cc-safety-net matches the pinned version" \
         "L3 config is not stowed, so the layer is not installed on this host"
     _skip "safety: L3 library denies 'git reset --hard' and allows 'ls'" \

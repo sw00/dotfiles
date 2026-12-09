@@ -11,6 +11,18 @@ removed — full implementation history lives in git. Shared-core behavior
 Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 `docs/AGENT-SAFETY.md`. What is still owed, in order:
 
+- [x] **L2's infra write gate is deleted (2026-12).** cc-safety-net enforces the same
+  CLIs on `hypa_shell` as on `bash`, measured through the real pi adapter:
+  `terraform destroy`, `aws s3 rm s3://…` and `gcloud projects delete` block, while
+  `terraform plan` and `ls` pass, and a script body is read (`sh /tmp/probeA.sh`
+  blocks; `cat x | sh` is refused as unverifiable). The prerequisite was not obvious:
+  the user policy had been inert because cc-safety-net opens it `O_NOFOLLOW` and it
+  was stowed as symlinks. `bootstrap.sh` now writes real files
+  (`_ensure_ccsn_config`), the four infra rulebooks are vendored under
+  `base/cc-safety-net`, and `ccsn doctor` reports both scopes `Configured` with 53
+  effective rules. Cost accepted: no in-session approve step — `terraform destroy` is
+  a run-it-yourself operation (§4.1). Only the secret-path gate remains custom code.
+
 - [x] **Two former owner decisions, both settled.** (a) L3 agent reads of `secrets/`:
   denied since 2026-11-16 by the L2 secret-path gate. (b) Credential forwarding into a
   workstream: `creds` per command, nothing forwarded, since 2026-11-18 — the reasoning
@@ -46,7 +58,7 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   bootstrap deliberately leaves alone — and the binary behind that link is the
   *other* Go rewrite, **`ZoroSpace/pig`** (bare version; it reports `1.4.0`
   there). It has **no extension system** (`-e file.ts` validates the path, then
-  runs nothing), so that host has been running without `infra-safety` and the
+  runs nothing), so that host has been running without the safety extensions and the
   rest of the stack. Two steps, in this order:
   1. `pi-use bolt` (or `pi-use pi`) — the flip is what matters; it is recorded
      back in `~/.pi/agent/pi-variant`, so bootstrap can no longer reset it.

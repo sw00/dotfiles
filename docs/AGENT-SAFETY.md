@@ -21,10 +21,10 @@ is the mapping it implies.
 
 | Rank | Class | Primary | Secondary | Residual (accepted) |
 |---|---|---|---|---|
-| b | secret exfiltration | L0 env hygiene; L3 secret-file rules; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L2 read-verb + secret-noun = high-risk (`disclosesSecret`, `lib/classify.ts`); L4 scans outbound web-tool inputs | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); indirection *inside* an inlined script body (§2.1b); a symlink that points into `secrets/` (the gate resolves lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **a harness that is not pi carries none of L2–L4** (Claude Code under Paseo, measured 2026-11-21) |
+| b | secret exfiltration | L0 env hygiene; L3 secret-file rules; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L4 scans outbound web-tool inputs; L3's secret-file rules on `hypa_read`/`hypa_grep` | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); a symlink that points into `secrets/` (the gate resolves lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **a harness that is not pi carries none of L2–L4** (Claude Code under Paseo, measured 2026-11-21) |
 | c | credential in a published artifact | L4 publish guard | L1 pre-commit (this repo, staged files) | channels other than gh/glab/web tools |
-| e | irreversible remote ops | L3 rulebooks (deny) | L2 (locked default; armed = human confirm) | ops neither table names |
-| a | infra mutation | L2 locked/armed gate | L3 for the destructive subset (no kubectl rulebook exists) | argument-position false positives (§4) |
+| e | irreversible remote ops | L3 rulebooks (deny) | — | ops no rulebook names |
+| a | infra mutation | L3 rulebooks (deny) | — | argument-position false positives (§4); no kubectl rulebook exists |
 | f | silent wrongness | L5 feedback (`check.sh`, `pi-smoke.sh`, `PROMPT-EVAL`) | — | not a hook's job |
 
 **Admitted 2026-11-21 — nono 0.82.0, declared, not attached, conditionally.** The
@@ -48,21 +48,21 @@ class (b)'s shell-read surface is unchanged. Measured control: §3 probe H.
 |---|---|---|---|
 | L0 | No credential is exported at shell startup. `creds <cmd>` loads them for one command, in that command's own process tree, and nothing else forwards them. | `base/fish/.config/fish/config.fish:4-26` (`creds`) | If `source secrets/env.fish` comes back → `check.sh` fails: a static pin on startup files (`check.sh:3170`) plus a behavioural login-shell probe printing names only, just below it |
 | L1 | git-crypt at rest; `.githooks/pre-commit` names the offending path, never the matched text | `git` (`core.hooksPath`), `.githooks/pre-commit:74-77` | Bypassed with `--no-verify` → the L3 project rulebook blocks that invocation (`check.sh:3090` requires a blocked fixture per rule) |
-| L2 | Infra gate: `extensions/optional/infra-safety.ts` + `lib/{mutation-guard,classify,infra-tables}.ts` (the hook sits under `optional/`, so it loads only where the settings template lists it — the appliance strips the whole directory); **plus** the secret-path gate `lib/secret-paths.ts` on the file tools | `tool_call` on both shell tools — one constant, `SHELL_TOOLS = ["bash", "hypa_shell"]`, and one predicate, `isShellCall` (`lib/mutation-guard.ts`), so the handler and the publish guard cannot drift apart. Resets to locked on `session_start`. Arm with `/infra-arm` or the `infra_mode` tool. When armed, a mutation needs `ctx.ui.confirm` showing the whole command; with no UI it is blocked rather than auto-approved. A second `tool_call` handler gates the FILE tools by path (`FILE_PATH_TOOLS` = read/grep/find/edit/write + the `hypa_*` mirrors): a path resolving under a directory named `secrets` is denied outright — no mode, no confirm | An unknown verb while locked is blocked, i.e. it fails closed. Hook not loaded → `infra_mode` is absent from the tool list and nothing notices at runtime: `check.sh` asserts the files and their shape (`:4829`, `:4831`, `:4836`), never a live session. A hook that loads but is inert is UNVERIFIED — no check probes it. The secret-path half is driven at the decision boundary (`check.sh`'s `safety: L2 denies hypa_read of secrets/env.fish, allows secrets/leak-patterns` calls the same `secretPathBlock` the hook returns), which is as far as a check can go without a live session |
-| L3 | cc-safety-net: exact npm package declared in settings `packages` (`npm:cc-safety-net@2.8.1`). User config stowed from `base/cc-safety-net`, project rulebook in `.cc-safety-net/`, every rulebook ref pinned to a 40-hex commit. | Its own pi extension `tool_call` hook. **Measured on 2.8.1 (2026-12): the adapter's shell map is exactly `bash` + `powershell`.** A command rule therefore fires only on `bash`, whatever the rulebook declares — under the project scope `bash` + `git reset --hard` blocks and `hypa_shell` + the same command is allowed. A `hypa_*` call resolves to kind `unknown`: its argument text is still scanned for secret paths (measured: rule `secret.cli.pi` blocked a `hypa_shell` call naming a credential file), but no command rule ever applies. So on the tools agents actually use it is a secret-path scanner, NOT a command engine. Traffic split from the session log: 880 `bash` calls against 28,051 `hypa_shell` | Two independent reductions, both measured 2026-12 on this host: (1) `cc-safety-net doctor` reports `User: Invalid (Unable to access user policy filesystem safely)` and `Effective rules: (none — using built-in rules only)`, so the stowed user policy and rulebook are inert and only built-in rules plus the project scope apply (cause not isolated: both stowed files are symlinks and the log dir is 0700); (2) command rules cover `bash` only, per the attachment column. A package that is present but half-configured looks exactly like a working layer, and `doctor` is the only probe. `check.sh` host assertions — *the live L3 config is the stow link*, *the installed cc-safety-net matches the pinned version*, *L3 library denies `git reset --hard` and allows `ls`* — all drive the library or the filesystem directly; none asserts the hook coverage in column 3, because no check can without a live session |
+| L2 | **Secret-path gate only** (since 2026-12; the infra write gate was deleted — §2.1 says why and what replaced it). `extensions/optional/secret-path-guard.ts` + `lib/secret-paths.ts` | One `tool_call` handler gates the FILE tools by path (`FILE_PATH_TOOLS` = read/grep/find/edit/write + the `hypa_*` mirrors): a path resolving under a directory named `secrets` is denied outright — no mode, no confirm. It sits under `optional/`, so it loads only where the settings template lists it (the appliance strips the whole directory). Shell commands are NOT this gate's business: they are L3's | A hook that loads but is inert is UNVERIFIED — no check probes a live session. The decision is driven at the boundary (`check.sh`'s `safety: L2 denies hypa_read of secrets/env.fish, allows secrets/leak-patterns` calls the same `secretPathBlock` the hook returns), which is as far as a check can go without a live session |
+| L3 | cc-safety-net: exact npm package declared in settings `packages` (`npm:cc-safety-net@2.8.1`). User config written as REAL files from `base/cc-safety-net` by `bootstrap.sh` (`_ensure_ccsn_config`) — **not stowed**, see §4; the four infra rulebooks are vendored there too; project rulebook in `.cc-safety-net/`; every rulebook ref pinned to a 40-hex commit. | Its own pi extension `tool_call` hook. **Measured 2026-12: a command rule fires on `hypa_shell` as well as `bash`.** The user rule config declares `command_tools: ["hypa_shell"]`; the adapter routes an unknown tool name down the `unknown` path, where the core promotes it to a command invocation. `terraform destroy`, `aws s3 rm s3://…` and `gcloud projects delete` all block through the real adapter on `hypa_shell`, while `terraform plan` and `ls` pass. Script bodies are read: `sh /tmp/probeA.sh` blocks, and an unverifiable pipe (`cat x | sh`) is refused. 53 effective rules (50 user + 3 project). | (1) **Fixed 2026-12.** The user scope was inert — `User: Invalid (Unable to access user policy filesystem safely)`, `Effective rules: (none)` — because cc-safety-net opens the policy with `O_NOFOLLOW` and both files were stow symlinks. Isolated with a controlled pair (identical bytes: real file → Configured, symlink → Invalid). `bootstrap.sh` now writes real copies; `check.sh` asserts the live tree is a real, byte-identical copy with no symlink anywhere under it. (2) A *non-pi* adapter that does not read `command_tools` would leave `hypa_shell` ungated, which is why the declaration stays pinned and asserted. A package that is present but half-configured still looks like a working layer: `doctor` is the only probe, and no check can drive a live hook |
 | L4 | Publish guard: `extensions/publish-guard.ts` + `lib/publish-scan.ts` | `tool_call` on shell tools running a publish verb (gh/glab) and on `fetch_content`/`web_search` | Scanner unavailable → blocks (fails closed). For the verbs in its own table (`gh gist create|edit`, `gh`/`glab release upload`, `gh release create`) a positional is a required file, so unreadable or oversize blocks; the shapes no reader can resolve — stdin, a glob, `<(…)`/`>(…)`, a command substitution — block with the `--body-file` hint, and a publish verb outside that table still scans but lets an unreadable candidate through. It never echoes the match. Its secret store is `PI_SECRETS_FILE`, defaulting to this deployment's `~/dotfiles/secrets/env.fish` — the one path literal the shared core may hold (`check.sh` allows exactly that file), so a copy on another deployment sets the variable instead of editing code |
 | L5 | Feedback | `check.sh`, `pi-smoke.sh`, `docs/PROMPT-EVAL.md` | A skip reported as green (PRINCIPLES §What counts as a defect) |
 
 Composition: if any layer blocks, the call is blocked, and no layer can loosen
-another. No layer arms L2: the gate opens only through `/infra-arm` or the
-`infra_mode` tool.
+another. There is no in-session arm step: the infra write gate was deleted
+2026-12, so L3 denies and the denial is final — an operation you want to approve,
+you run yourself in another terminal (§4).
 
-Three independent `tool_call` handlers see each shell call: L2's command gate,
-L3's own hook (the npm package registers `pi.on("tool_call")` through its
+Two independent `tool_call` handlers see each shell call: L3's own hook (the npm
+package registers `pi.on("tool_call")` through its
 minified adapter, so grepping the installed dist for `pi.on` does not find it —
-grepping for `tool_call` does), and L4's publish gate. L2's
-file-path handler is NOT one of them: it gates the file tools and is blind to
-shell commands by design. Three more extensions in the same list also subscribe
+grepping for `tool_call` does), and L4's publish gate. L2's surviving handler is
+NOT one of them: it gates the file tools and is blind to shell commands by design. Three more extensions in the same list also subscribe
 (`@hypabolic/pi-hypa` for the shell tools, `pi-web-access` when web search is
 enabled, `pi-claude-bridge` for its own reasons).
 
@@ -77,109 +77,70 @@ extension was deleted 2026-12; the tool list is pi's `defaultTools`, where
 `-powershell` is a modifier). A cross-layer rule still belongs here rather than in a
 comment inside one file.
 
-What L2 matches is the command string **plus the bodies of the shell scripts that
-string names** (`expandScripts`, `lib/classify.ts`) — and nothing else. No
-other file is read: an interpreter, or a script whose shebang does not claim a
-shell, is still opaque to L2 (§2.1b, §4 residual 5). A runner that reads its script
-from a pipe, and a command word held in a variable, are *refused* rather than
-inspected: both classify as unknown. Inside an already-inlined body the same shapes
-are a reported notice, not a block — the depth boundary in §2.1b.
+What L3 matches is the command string **plus the bodies of the shell scripts that
+string names** — and nothing else. No other file is read: an interpreter, or a
+script whose shebang does not claim a shell, is opaque to it (§2.1b, §4 residual 5).
+A runner that reads its script from a pipe (`cat x | sh`) is refused rather than
+inspected. L3 used to be L2's job as well, with its own `expandScripts` walk; that
+is what this section described until 2026-12.
 
-Path, not command: the second half of L2 never looks at a command string. It
-inspects the `path` argument of a file tool (`secretPathBlock`), and it is
-intentionally blind to `bash`/`hypa_shell` — a shell command that reads a secret
-is the classifier's and L3's business, and blocking `grep secrets/leak-patterns`
-here would break this repo's own scanners. Two matching rules, two domains.
+Path, not command: L2 never looks at a command string. It inspects the `path`
+argument of a file tool (`secretPathBlock`), and it is intentionally blind to
+`bash`/`hypa_shell` — a shell command that reads a secret is L3's business, and
+blocking `grep secrets/leak-patterns` here would break this repo's own scanners.
+Two matching rules, two domains.
 
-Cites into the `lib/` modules name the **symbol**, not a line: `classify.ts`,
-`mutation-guard.ts` and `infra-tables.ts` are the files this change set is still
-splitting up, so a line number there would be stale before it was read. `check.sh`
-pins the same exports by name for the same reason (`:4829`, `:4831`).
+Cites into the `lib/` modules name the **symbol**, not a line, because a line
+number is stale before it is read. `check.sh` pins the same exports by name for the
+same reason.
 
 ### 2.1 Landed, and what is still not honest
 
 Everything this section used to list as "designed, not in the tree" is in the tree.
-It stays split in two, because §1's residual column and §4's accepted costs are
-only honest if the shapes L2 still misses are named. (a) ships and is asserted;
-(b) is measured to pass a locked gate today.
+The infra write gate that used to fill this table was deleted 2026-12: cc-safety-net
+now fires on `hypa_shell` itself and reads script bodies, so L2's verb tables were a
+second implementation of one policy. What survives as custom code is the secret-path
+gate. (a) ships and is asserted; (b) is what L3 still misses, measured.
 
 **(a) Landed.** Every row is pinned by a check, so none of it can rot silently.
 
 | Capability | Implementation | Asserted by |
 |---|---|---|
-| Dual shell tools | `SHELL_TOOLS = ["bash", "hypa_shell"]`, `SHELL_TOOL_SET` and `isShellCall` live in `lib/shell-tools.ts` — one declaration, no pi import, so the publish guard and the unit tests read it too; it drives the gate's `tool_call` handler and the publish guard, so a harness that exposes `bash` is not left ungated | `check.sh:2988` (one declaration), `:2990` (the gate re-exports it), plus a check that no hook hard-codes one shell name; the pure suite pins exactly one declaration repo-wide |
-| Secret-noun classification | a read-ish verb aimed at a credential noun is high-risk, not read (`disclosesSecret`; the noun sets are `secretNouns` in `lib/infra-tables.ts`), with enumeration verbs exempt because they return names, not values (`ENUMERATION_VERBS`) | `check.sh` runs the secret-noun pure suite with a pinned pass count |
-| Confirm payload | no truncated confirm: past `CONFIRM_LIMIT` the armed gate refuses and tells you to split it (`confirmPayload`), and the human is shown the whole command once (`lib/mutation-guard.ts`, in the `tool_call` handler) | same |
-| Read-only lookup allowances | segments led by `which`, `type`, `whereis` or `command -v` are not classified — nothing they name executes (`isLookupSegment`, `LOOKUP_LEAD`). The exemption is withheld from any such segment that carries a substitution, because that is code and not a name: `which $(aws s3 rm s3://b/k)` classifies as an `aws` mutation and blocks (measured 2026-11-16) | same |
-| Script expansion | `expandScripts` inlines shell-script bodies at most `SCRIPT_MAX_BYTES` (1 MiB) each and `SCRIPT_MAX_DEPTH` (3) levels deep, refusing non-regular files before reading; a script the command **names directly** that is unreadable or oversize becomes an unresolved unknown, which a locked gate blocks and an armed gate blocks, while a mutation found inside any inlined body blocks in both modes. What the walk cannot resolve *inside* an already-inlined body is a notice, not a block — see §2.1b | `check.sh:2999` (the export exists); `sh /tmp/probeA.sh` — §4 residual 5's own case — now blocks (§3, probe D); `bash check.sh` runs under a locked gate (pure suite) |
-| Flag-gated escalation | `highRiskFlags` (`lib/infra-tables.ts`) makes a read verb high-risk only with a revealing flag — `ssm get-parameter --with-decryption`, `kubectl config view --raw`, `terraform output|show -json` — so the innocent form stays a read | pinned in the same suite |
-| Secret-path reads (2026-11-16, owner decision) | `secretPathBlock` / `isSecretPath` (`lib/secret-paths.ts`) denies a FILE-tool `path` that resolves under a directory named `secrets` — probe E's gap, where L3 allows `secrets/env.fish` because the file is git-crypt'd rather than `.env`-shaped. `SECRET_ALLOWLIST = ["leak-patterns"]` keeps the identifier corpus readable: it names hosts and customer identifiers, not credentials, and `check.sh` + `.githooks/pre-commit` scan with it. Component match, not substring (`secrets-notes.md`, `notsecrets/x` pass); a leading `@` is stripped first, because pi's file tools strip it before opening (`stripAtPrefix`) and the gate would otherwise be bypassed by one character; `..` normalised before deciding; a path that cannot be resolved is a deny; the reason names the rule and the path, never a value. A path-less `grep`/`find` has no path to match — that shape is closed by the repo-root `.ignore`, not by this gate, and the module header says so. The shell is NOT gated — that is the classifier and L3 (§2) | `check.sh` asserts it three ways: `safety: L2 wires the secret-path gate to the FILE tools only` (every file tool named, no shell tool), `safety: L2 secret-path suite passes 14/14` (count pinned), and `safety: L2 denies hypa_read of secrets/env.fish, allows secrets/leak-patterns` (the decision driven end to end) |
-| `--` is a wall | `--help`/`-h`/`--dry-run` are read-only only **before** a standalone `--`; past it the flag belongs to the wrapped command (`beforeEndOfFlags`). `--version` is no longer a blanket read allowance | same |
+| Secret-path reads (2026-11-16, owner decision) | `secretPathBlock` / `isSecretPath` (`lib/secret-paths.ts`) denies a FILE-tool `path` that resolves under a directory named `secrets` — probe E's gap, where L3 allows `secrets/env.fish` because the file is git-crypt'd rather than `.env`-shaped. `SECRET_ALLOWLIST = ["leak-patterns"]` keeps the identifier corpus readable: it names hosts and customer identifiers, not credentials, and `check.sh` + `.githooks/pre-commit` scan with it. Component match, not substring (`secrets-notes.md`, `notsecrets/x` pass); a leading `@` is stripped first, because pi's file tools strip it before opening (`stripAtPrefix`) and the gate would otherwise be bypassed by one character; `..` normalised before deciding; a path that cannot be resolved is a deny; the reason names the rule and the path, never a value. A path-less `grep`/`find` has no path to match — that shape is closed by the repo-root `.ignore`, not by this gate, and the module header says so. The shell is NOT gated — that is L3's business (§2) | `check.sh` asserts it three ways: `safety: L2 wires the secret-path gate to the FILE tools only` (every file tool named, no shell tool), `safety: L2 secret-path suite passes 14/14` (count pinned), and `safety: L2 denies hypa_read of secrets/env.fish, allows secrets/leak-patterns` (the decision driven end to end) |
 | Project rulebook | `.cc-safety-net/rules/rule.json` plus `rules/dotfiles-rules/rulebook.json`: deny `git commit --no-verify` / `-n`, forced pushes, forced adds; one blocked fixture per rule plus allow cases, including `git add secrets/env.fish` (allowed, because the path stays git-crypt'd) | `check.sh:3090` (fixture per rule + an allow), `:3070` (every ref is a 40-hex commit) |
 
 **(a-1) The project rulebook ships, and its schema is validated.** `.cc-safety-net/`
 is in the tree and stowed like any other config: `rules/rule.json` declares one local
 source (`dotfiles-rules`) and `rules/dotfiles-rules/rulebook.json` carries three rules
 with ten fixtures (six blocked, including an `-n` short form and an `add -f`, plus
-four allows). Schema validated with `cc-safety-net rule verify` (2.7.14) on
-2026-11-16, on a sandbox copy of the project dir: `✓ Project config — schema:
-rulebook sources, sources: 1. dotfiles-rules` and `✓ GitHub source rules` with the
-rulebook resolved. Two facts about re-running it: `verify` **normalises** — it writes
-`$schema` into the config it validates, so read the repo copy back afterwards — and
-against the live `$HOME` it refuses outright with "Unable to access user policy
-filesystem safely", because the live user config is a set of stow symlinks. That is
-why `check.sh` asserts the shape instead of shelling out to `verify`: the JSON parses
-and every rulebook ref is a 40-hex **commit**, not a tag or branch (`#d1fc329f…`,
-`check.sh:3070`), and every rule has a blocked fixture plus at least one allow
-(`:4931`). A branch or tag ref reads as a pin to a human; it does not satisfy the
-check.
+four allows). `verify` **normalises**: it writes `$schema` into the config it
+validates, so read the repo copy back afterwards (measured 2026-12 — it added the key
+to a worktree copy). The user scope now verifies too, because it loads from real
+files: `User` and `Project` both `Configured`, 53 effective rules. `check.sh` still
+asserts the shape rather than shelling out to `verify`, because `verify` needs the
+installed package and a host that has provisioned the config: the JSON parses, every
+rulebook ref is a 40-hex **commit** rather than a tag or branch (`#d1fc329f…`), and
+every project rule has a blocked fixture plus at least one allow. A branch or tag ref
+reads as a pin to a human; it does not satisfy the check.
 
-**(b) Still not honest — the shapes L2 misses.** Each was measured on 2026-11-16
-passing a **locked** gate (probe D, §3), except the first, which is a deliberate depth
-boundary rather than a measurement:
+**(b) What L3 still misses.** L2 no longer classifies commands at all, so the shapes
+below are cc-safety-net's now. Re-measured 2026-12 through the real pi adapter on
+`hypa_shell`, after the user policy started loading:
 
-- **Intent hidden inside a script's own indirection is best-effort.** L2 enforces
-  what it reads for the command it was given (depth 0: the command line, and whether
-  a script that command names directly can be read at all). What the expansion walk
-  fails to resolve *inside* an already-inlined body (depth ≥ 1) — a `$VAR` command
-  word, an unexpandable `$DOTFILES/…` path, a shell reading a script from a pipe — is
-  recorded as a **notice** (`nestedNotes` in `lib/script-expand.ts` /
-  `lib/classify.ts`), reported once per session through `ctx.ui.notify` and never as
-  a block; an unrecognised verb found there is a notice for the same reason. L3
-  independently parses script contents, so the shell layer is not the only reader.
-  The reason is measured, not stylistic: this repo's own `check.sh` is 297 KB of
-  `$VAR` command words, `$DOTFILES/…` paths and quoted prose, and a gate that failed
-  closed on all of them made the suite unrunnable **in every mode** — friction in the
-  wrong direction, and the reliable way to get a guard switched off. A *recognised*
-  mutation inside a body still blocks in both modes; that is what inlining is for.
-- **An executed file that declares itself neither by shebang nor by suffix.** A
-  directly run `/tmp/x/bare` — no shebang, no extension — is skipped on purpose:
-  nothing in it claims to be a shell script. Two things count as a declaration: the
-  shebang (`SHELL_SHEBANG`, `lib/classify.ts`) and a `.sh` suffix (`/\.sh$/`), so a
-  `.sh` with no shebang is inlined and blocks on its body. Python and node scripts
-  that shell out stay a residual for the same reason — no claim to being a shell
-  script.
-- **A nested substitution inside a script body** (`echo $(sh /tmp/x.sh)` *inside* a
-  script L2 already inlined) is scanned for CLI names, not expanded again.
-- **Bare interactive shells** are now an unknown rather than an allow: `bash` with no
-  file argument can run anything, so a locked gate blocks it and an armed gate asks.
+- **Script bodies are read, and an unreadable runner is refused.** `sh /tmp/probeA.sh`,
+  `bash /tmp/probeA.sh` and `sudo sh /tmp/probeA.sh` all block on the body's
+  `terraform destroy`; `cat /tmp/probeA.sh | sh` is refused as an unverifiable shell
+  source rather than allowed. The 2026-11-16 notice-vs-block boundary — which existed
+  only because L2 could not read `bash check.sh` without failing closed on its
+  `$VAR` command words — is gone with L2. L3's remaining limits are upstream's, and
+  it records them in its own residual-risk list.
+- **An executed file that declares itself neither by shebang nor by suffix** stays a
+  residual: L3 reads a script it is pointed at, and a bare file with no shebang and
+  no `.sh` suffix makes no such claim.
+- **A non-shell interpreter that shells out** stays a residual, for the same reason.
 
-Every shape above is a *block* only where the gate reads it, i.e. on the command
-itself (depth 0); the same shape inside an already-inlined body is the notice
-described in the first bullet. The boundary is a product decision, not an oversight:
-enforcing it made `bash check.sh` unrunnable, and the residual is written down here
-instead of being papered over.
-
-Shapes that used to be listed here are **closed**, each measured 2026-11-16: a runner
-reading stdin (`curl … | sh`, `sh -s`) and a `$VAR` command word classify as
-unknown, so a locked gate blocks them and an armed gate confirms. The same walk
-refuses `/dev/stdin` — its reader `stat()`s first and a non-regular file is never
-read (`lib/mutation-guard.ts`), so `sh /dev/stdin` is a declared-but-unreadable
-script and reports `unresolved`; no shape is left that fails *open*. The unknown
-shapes added in this change set — a shell reached through `xargs`/`find -exec`, a
-command word assembled at run time (`$(echo ter)raform`, a `{a,b}` brace list) and a
-path hidden behind a glob — likewise classify as unknown or `unresolved`: a locked
-gate blocks them, an armed gate confirms them.
+The honest statement is the one above: command analysis moved to a dependency, and
+this repo no longer owns a second implementation to drift from it.
 
 **(c) Unverified predicates.** Conclusions unchanged, and still not measured:
 
@@ -236,8 +197,8 @@ safety dependency in the template is enough — no installer step.
 
 - `which -a aws kubectl` was blocked as an infra mutation: the classifier reads CLI
   names in argument positions. **Retired** — lookup-led segments are skipped
-  (`isLookupSegment`, `lib/classify.ts`) and it re-measured as unclassified on
-  2026-11-16 (§2.1a).
+  (`isLookupSegment`, in `lib/classify.ts` until that file was deleted 2026-12) and it
+  re-measured as unclassified on 2026-11-16 (§2.1a).
 - A rulebook install message mentioning `gcloud azure` was blocked as an
   "unrecognised verb". Not retired — it is the accepted cost in §4, residual 4.
 
@@ -337,33 +298,29 @@ audit delivery and the `profile_ref` analytics label; it is never invoked. No re
 
 ## 4. Accepted costs
 
-1. L3 still denies an armed, human-confirmed `terraform destroy`,
-   `git reset --hard` or `aws s3 rm --recursive`. **You run those yourself in a
-   separate terminal.** There is deliberately no in-session override.
-2. L3 has no "ask" outcome: a denial is final and the reason lands in context. L3
-   and L2 handler order is unspecified, so a human can approve an L2 confirm and
-   then be denied by L3 anyway.
-3. L3's config is agent-writable: `rule.json` and the rulebooks can be edited by
-   the agent they constrain (only `policy.json` at its live path is protected).
-   Tampering is *detected* by `git status` and `check.sh`, not prevented.
-4. L2 matches CLI names in argument positions, so `… gcloud azure` inside another
-   tool's arguments is blocked as an unrecognised verb (measured, §3). Workaround:
-   arm, or rephrase.
-5. **Script bodies are inspected; the other indirections are not.** `expandScripts`
-   inlines the shell scripts a command names, so `sh /tmp/probeA.sh` — the case that
-   was open when this section was written — now blocks (measured 2026-11-16, §3).
-   What is still open, each measured passing a **locked** gate: an executed file
-   that declares itself neither by shebang nor by `.sh` suffix, a non-shell
-   interpreter that shells out, and a substitution nested inside an already-inlined
-   body (§2.1b). Pipe-into-shell, `$VAR` command words, `/dev/stdin`, a shell behind
-   `xargs`/`find -exec`, a substitution- or brace-built command word and a glob path
-   are closed **on the command itself** (depth 0): all classify as unknown or
-   `unresolved`, so locked blocks them and armed confirms them. The same shapes found
-   *inside* an inlined body are a reported notice, not a block — the depth boundary
-   in §2.1b, which exists because `bash check.sh` (297 KB, this repo's own suite)
-   otherwise could not run in any mode. More file reading does not fix the remaining
-   three — the payload lives somewhere L2 cannot see (a non-shell interpreter, or a
-   file with no claim to being a script).
+1. **There is no in-session approval path.** L3 denies `terraform destroy`,
+   `git reset --hard` or `aws s3 rm --recursive` outright. **You run those yourself
+   in a separate terminal.** The locked/armed gate that used to offer an in-session
+   confirm was deleted 2026-12: cc-safety-net is deny-only, with no `ctx.ui.confirm`
+   and no arming state, so keeping that step meant keeping a second command
+   classifier. This is the owner's D1 decision, priced here.
+2. L3 has no "ask" outcome: a denial is final and the reason lands in context.
+3. L3's config is agent-writable: `rule.json` and the vendored rulebooks can be
+   edited by the agent they constrain. `policy.json` is the exception — cc-safety-net's
+   own `guard.policy-config` blocks the agent's tools from naming it at all (measured
+   2026-12: even a read-only `cp` whose *source* is that path is refused). Tampering
+   with the rest is *detected* by `git status` and `check.sh`, not prevented.
+4. L3 has argument-position false positives of its own (measured 2026-12):
+   `ccsn rule add … --only terraform aws gcloud azure` is refused because the
+   `--only` names parse as invocations, and a `git commit -m "…terraform…"` message
+   can parse as a terraform call. Workaround: put the list in a script file, or
+   rephrase. Same class the deleted L2 gate had, so removing L2 did not remove it.
+5. **Script bodies are inspected by L3.** `sh /tmp/probeA.sh` blocks (measured
+   2026-12), as do `bash /tmp/probeA.sh` and `sudo sh /tmp/probeA.sh`; an
+   unverifiable runner (`cat x | sh`) is refused rather than allowed. What stays open
+   is the two shapes in §2.1(b): a bare file with no shebang and no `.sh` suffix, and
+   a non-shell interpreter that shells out. The payload there lives somewhere no
+   command-line reader can see it.
 6. The plaintext session store is kept 90 days (decision D3).
 7. **nono residuals (accepted 2026-11-21).** Network egress stays allow-by-default
    inside the sandbox: `--allow-domain` is proxy-based, not kernel-based, and Node 22's
@@ -395,9 +352,9 @@ stated so the next session does not "fix" them:
   holds internal hostnames and customer identifiers, not credentials. Denying it
   would break the scanners to protect nothing.
 - **Shell commands are not gated.** `grep secrets/leak-patterns` is how the
-  scanners run, so the shell stays with L2's classifier and L3's secret rules; this
-  gate is the FILE tools only. A shell read of `secrets/env.fish` is therefore still
-  L3's call, and L3 still allows it.
+  scanners run, so the shell stays with L3's secret rules; this gate is the FILE
+  tools only. A shell read of `secrets/env.fish` is therefore still L3's call, and L3
+  still allows it.
 
 The costs, accepted: a directory named `secrets` anywhere on the host is treated as
 a credential store (a false positive in an unrelated project is a deny with a reason
@@ -486,8 +443,8 @@ which bumps the PiG pin with mise and names the `pi-smoke` pass it owes.
 "pig" in this repo means **MichaelKinsy/PiG** (pi-in-go.dev). The other Go rewrite
 is always written "ZoroSpace pig". It has no extension system (`-e` validates the
 path, then runs nothing), is never provisioned, and is tombstoned in `check.sh`:
-a layer that cannot load `infra-safety` is not a harness choice, it is the absence
-of L2.
+a layer that cannot load `optional/secret-path-guard.ts` is not a harness choice, it
+is the absence of L2.
 
 To tell them apart, ask for PiG's own version surface: `pig version` prints
 `pig: X.Y.Z` and `upstream pi: X.Y.Z` (the Pi base it implements); ZoroSpace has
@@ -551,13 +508,14 @@ All five must hold:
 
 Exceptions, with the evidence that earned them:
 
-- **L2 gate (`infra-safety.ts`).** 2026-11-16: cc-safety-net is deny-only and
-  stateless, offers no human decision at the moment of the act, and its rules are
-  agent-editable (probe A, §3). It therefore cannot express read-only-by-default
-  or per-session escalation. The secret-path half (§2.1a) is
-  the same exception applied to a measured allow: L3 permits a read of
-  `secrets/env.fish` (probe E), an L3 project rule could only name paths from an
-  agent-writable file, and no write gate can express "denied, not approvable".
+- **L2 secret-path gate (`optional/secret-path-guard.ts`).** The 2026-11-16
+  exception for a whole infra gate (`infra-safety.ts`) is **retired 2026-12**:
+  cc-safety-net now enforces the same CLIs on `hypa_shell` and reads script bodies,
+  so the gate was a second implementation of one policy, and the human-approval step
+  it alone offered was given up deliberately (§4.1). What still earns custom code is
+  one measured allow: L3 permits a read of `secrets/env.fish` (probe E), an L3
+  project rule could only name paths from an agent-writable file, and no rule can
+  express "denied, not approvable".
 - **L4 publish guard (`publish-guard.ts`).** 2026-11-16: L3 guards file *access*,
   not content, and `pre-commit` scans only this repo's staged files — neither sees
   a body sent to someone else's repo. Incident: a credential pasted into a
@@ -579,6 +537,8 @@ Any other custom code labelled safety links here or gets deleted.
   and must fail red first (the `check.sh` L0 probe: a clean login shell exports no
   credential name).
 - **Teaching L2 to read a new kind of file** is a fail-closed change: unreadable or
-  oversize input must classify as `unknown`, never as read-only.
+  oversize input must classify as `unknown`, never as read-only. The same rule now
+  governs a new **command** rule: it goes into a rulebook (§2 L3), not into a new
+  extension, unless it clears §9.
 - **Dropping L3 or L4** re-opens §9 with a fresh dated gap, and it is a change to
   §1's residual column, not to a file list.

@@ -1,0 +1,12 @@
+# base/cc-safety-net is tracked SOURCE, not a stow package.
+#
+# cc-safety-net opens its user policy with O_NOFOLLOW, so a stow symlink at
+# ~/.cc-safety-net/{policy.json,rules/rule.json} makes the whole user scope inert
+# ("Unable to access user policy filesystem safely"; measured 2026-12). bootstrap.sh
+# writes real copies instead (_ensure_ccsn_config). Ignoring the subtree makes a
+# stray manual `stow ... cc-safety-net` a no-op rather than a silent L3 outage.
+#
+# Stow matches these patterns against the END of the package-relative path, so the
+# pattern must NOT be anchored with `^` — `^\.cc-safety-net` matches nothing and the
+# link comes back (measured: `stow -n -v` still prints `LINK: .cc-safety-net`).
+/\.cc-safety-net$

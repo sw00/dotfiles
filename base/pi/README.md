@@ -76,7 +76,7 @@ fully reversible: it changes one symlink and one state file, nothing else.
 
 **bolt is the default because parity plus footprint beat version-freshness.**
 It shares `~/.pi/agent` byte-for-byte (settings, auth, trust, models, skills,
-sessions), so the whole extension stack — `infra-safety`, `subagent`,
+sessions), so the whole extension stack — `secret-path-guard`, `subagent`,
 `publish-guard`, `usage`, `hypa`, web access, the Claude bridge — loads exactly as
 under pi, and no per-variant provisioning exists. It reports `1.4.0 (Pi-Bolt
 1.0.9, …)`: one minor behind upstream, which is the price. `agents-update`
@@ -128,8 +128,8 @@ Rules that follow from the table:
   variants.
 - **"pig" here never means `ZoroSpace/pig`, the other Go rewrite.** That binary
   has **no extension system** at all (`-e file.ts` validates the path, then runs
-  nothing), so flipping to it silently dropped `infra-safety` (the locked/armed
-  write gate), `subagent`, `publish-guard`, `usage`, `hypa`, web search and the
+  nothing), so flipping to it silently dropped `secret-path-guard` (the secrets/
+  file gate), `subagent`, `publish-guard`, `usage`, `hypa`, web search and the
   Claude bridge, and it kept its own unseeded `~/.pig/agent` trust store that
   could not even prompt. It is not provisioned, and `check.sh` tombstones it.
   Ask for PiG's own version surface: `pig version` prints `pig: X.Y.Z` and
@@ -274,12 +274,12 @@ There is no modes extension. pi's own flags cover it:
 | Intent | How |
 |--------|-----|
 | full execution (default) | run `pi` |
-| read-only | `pi-check` = `pi -xt edit,write,AskClaude,subagent,infra_mode` (`base/fish/.config/fish/functions/pi-check.fish`) |
+| read-only | `pi-check` = `pi -xt edit,write,AskClaude,subagent` (`base/fish/.config/fish/functions/pi-check.fish`) |
 | conceptual / chat | Ctrl+P to `claude-bridge/claude-sonnet-5-5` |
 
 `-xt` is a denylist over the inherited default set, so `read` and `bash` stay
 active — which the `<skills>` section requires. `AskClaude` is listed because it
-accepts `mode: "full"`; `infra_mode` because a guard is meant to stay locked.
+accepts `mode: "full"`.
 
 What the extension had and the flags do not: the mode was session-persistent
 (survived resume, cycled with Ctrl+Alt+M), it injected a per-turn `[CHECK MODE]`
@@ -291,31 +291,30 @@ and leaves command classification to the safety layers. Neither the flag nor the
 alias makes a shell command read-only, so treat `pi-check` as "no direct writes",
 not as a sandbox.
 
-### infra-safety integration
+### Infra mutation policy (L3)
 
-`infra-safety.ts` gates live-infra CLIs (aws/az/gcloud/kubectl/terraform) with
-its own independent locked/armed write-gate state, built on `lib/mutation-guard.ts`.
-Nothing tightens it from outside any more (the modes extension is gone) and
-nothing loosens it: the gate opens only through `/infra-arm` or the `infra_mode`
-tool plus confirmation (two-key safety), and every session starts locked.
-Commands touching a guarded CLI are classified by the guard's own verb tables
-(single source of truth), so `aws … describe` runs while `terminate` is blocked.
-New domains: `import { createMutationGuard }` with your own verb tables and a
-distinct `domain` string.
+There is no infra write gate in this repo any more. `aws`, `az`, `gcloud`, `kubectl`
+and `terraform` are covered by cc-safety-net's vendored rulebooks, which fire on
+`hypa_shell` as well as `bash` — measured: `terraform destroy`, `aws s3 rm s3://…`
+and `gcloud projects delete` block, `terraform plan` and `ls` pass, and a script
+body is read (`sh /tmp/probeA.sh` blocks). A denial is final: approving an operation
+means running it yourself in another terminal. `docs/AGENT-SAFETY.md` §2 L3 is the
+contract and §4 prices the lost in-session confirm.
 
-Known false positive: the scanner (`findInvocations`) is quote-unaware, so CLI
-names inside a `git commit -m "…"` message are parsed as invocations and
-blocked while locked — commit via `git commit -F <file>` instead. (Stripping
-quoted strings in `normalizeCommand` would be the real fix.)
+Known false positive: cc-safety-net is quote-unaware, so CLI names inside a
+`git commit -m "…"` message parse as invocations and block — commit via
+`git commit -F <file>` instead, and keep guarded-CLI name lists in a script file
+rather than inline.
 
 ### Subagent safety (defense-in-depth)
 
-Subagent processes spawned by pi (`oracle`, `reviewer`, etc.) load infra-safety
-independently, default to locked, and run with `hasUI=false`. The guards hook
-`hypa_shell` **only**, and pi-hypa's replace filter drops a builtin only when
-its hypa twin is in the *same* active tool list — so this holds only because
-`agents/*.md` request the hypa tools. An agent that asked for `bash` would get
-native bash, which no guard sees; `check.sh` asserts the agents never do.
+Subagent processes spawned by pi (`oracle`, `reviewer`, etc.) load the same
+extensions, so the secret-path guard and L3 apply there too. The guards hook
+`hypa_shell` **and** `bash` (one shared list in `publish-guard.ts`), and pi-hypa's
+replace filter drops a builtin only when its hypa twin is in the *same* active tool
+list — so the hypa half holds only because `agents/*.md` request the hypa tools.
+An agent that asked for `bash` would get native bash, which the secret-path guard
+does not see (L3 does); `check.sh` asserts the agents never do.
 General shell (test runners, builds) stays unguarded because oracle needs it for
 diagnosis; the read-only constraint for non-infra commands relies on the agent
 prompt, not a tool gate.
@@ -422,15 +421,13 @@ bug in another tool). `prepareLoadout`'s `hiddenDeclarations` keeps them active
 and merely undeclared, which satisfies the gate at no token cost.
 
 Because commands arrive through `hypa_shell` rather than the native `bash` tool,
-the safety stack (`infra-safety.ts`) intercepts
-`hypa_shell` directly and classifies the raw command. `SHELL_TOOLS` in
-`lib/shell-tools.ts` lists `bash` as well, so the hidden native shell stays
-gated if a model names it anyway. `check.sh` pins the mode, the guard file, and
-a zero-token probe of the live system prompt (skills listed, read/bash hidden
-but still active). In the subagent processes nothing changed: their `tools:`
-lists name the hypa tools, so requesting `bash` there would restore an unguarded
-native shell. `lib/mutation-guard.test.ts` is exercised by `check.sh` to prevent
-regressions.
+L3 (cc-safety-net) is what classifies the command, on whichever of the two names
+arrives. `check.sh` pins the mode, the guard files, and a zero-token probe of the
+live system prompt (skills listed, read/bash hidden but still active). In the
+subagent processes nothing changed: their `tools:` lists name the hypa tools, so
+requesting `bash` there would restore a natively-named shell — harmless for L3,
+which sees both names. `lib/secret-paths.test.ts` is exercised by `check.sh` to
+prevent regressions.
 
 ## File map
 
@@ -450,16 +447,13 @@ regressions.
     └── extensions/
         ├── subagent/            delegation tool (loads pi's shipped example)
         ├── optional/            NOT auto-loaded; enabled by the settings template,
-        │   └── infra-safety.ts  infra CLI mutation guard (wires infra-tables)
+        │   └── secret-path-guard.ts  denies FILE-tool paths under secrets/
         │                        (the appliance strips this whole directory)
         ├── loadout-guard.ts     hides builtin tool declarations the hypa twins own
         ├── publish-guard.ts      L4: scans a publish payload before it leaves
         ├── settle-notify.ts      desktop push when the agent settles
         └── lib/
-            ├── mutation-guard.*  shared locked/armed engine (+ node --test)
-            ├── classify.ts       pure verb parsing/classification (pi-free)
-            └── infra-tables.ts   aws/az/gcloud/kubectl/terraform verb tables
-                                  (pi-free; shared by infra-safety + tests)
+            └── secret-paths.*    the secrets/ predicate behind L2 (+ node --test)
 ```
 
 ## Shared core vs. profile
@@ -520,7 +514,7 @@ fires for a pre-stream HTTP error".
 
 ```bash
 cd base/pi/.pi/agent/extensions
-node --experimental-strip-types --test lib/mutation-guard.test.ts
+node --experimental-strip-types --test lib/secret-paths.test.ts
 node --experimental-strip-types --test lib/publish-scan.test.ts
 pi -p --no-session "Reply OK"   # smoke: extensions parse and load
 ```
