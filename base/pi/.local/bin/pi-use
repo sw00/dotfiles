@@ -34,7 +34,7 @@
 # pre-0.9 release still flips on its banner. It also links the RESOLVED
 # binary, never the path `command -v` reported — on a mise host that is a shim
 # (`~/.local/share/mise/shims/pig`), a symlink that only resolves while its own
-# directory is on PATH. PiG's version belongs to mise (ubi:), not to
+# directory is on PATH. PiG's version belongs to mise (github:), not to
 # `pi update --self`.
 #
 # Pi-bolt is the DEFAULT: pi 1.4.0 compiled ahead of time, sharing ~/.pi/agent
@@ -55,7 +55,7 @@ pig_target=pig
 die() { printf 'pi-use: %s\n' "$*" >&2; exit 1; }
 
 # The real file a path names, symlinks and all. Needed because `command -v` reports
-# whatever is on PATH — on a mise/ubi host that is a SHIM, a symlink that resolves
+# whatever is on PATH — on a mise/github host that is a SHIM, a symlink that resolves
 # only while ~/.local/share/mise/shims is itself on PATH. Linking a shim makes `pi`
 # work in the shell that ran the flip and dangle in every shell that lacks it.
 # A mise shim is NOT a symlink to the tool: it is a copy/hardlink of the `mise`
@@ -215,7 +215,7 @@ set_pig() {
         pig_bin=$bin_dir/pig
     else
         pig_bin=$(lookup_pig) \
-            || die "pig is not installed — PiG is mise-managed (ubi:MichaelKinsy/PiG); run: mise install"
+            || die "pig is not installed — PiG is mise-managed (github:MichaelKinsy/PiG); run: mise install"
     fi
     # Resolve BEFORE validating or linking: `command -v pig` on a mise host answers
     # with ~/.local/share/mise/shims/pig, so a link recording it verbatim works only
@@ -250,7 +250,7 @@ set_pig() {
         || die "PIG_USE_PI_DIRS=1 is required (only that exact value enables shared mode) — it is exported by conf.d/pig.fish; restart the shell or set it for this command. Nothing changed."
     require_our_link
     # Link the RESOLVED path, not the same-dir name and not a shim: PiG is a single
-    # binary that mise/ubi installs outside ~/.local/bin, so a relative `pig` target
+    # binary that mise/github installs outside ~/.local/bin, so a relative `pig` target
     # would dangle and leave `pi` unrunnable, and a shim target works only under the
     # PATH that owns it. It is a plain binary, not a launcher, so an absolute target
     # is safe here — unlike bolt, which resolves itself.
@@ -324,11 +324,11 @@ show_status() {
         die "drift: choice was $want but the link says $have (install.sh or bootstrap reset it?) — fix with: pi-use $want"
     fi
     # A link can be present and still dead: set_pig links the RESOLVED versioned
-    # binary, so a mise/ubi upgrade or prune takes the target away while the link
+    # binary, so a mise/github upgrade or prune takes the target away while the link
     # text still reads pig — and every check above is about the text. `-e` on its
     # own cannot tell "no link" from "dead link"; `-L` does.
     if { [ -e "$pi_link" ] || [ -L "$pi_link" ]; } && [ ! -e "$pi_link" ]; then
-        die "drift: $pi_link -> ${target:-MISSING} is a dangling link — the target is gone (mise/ubi upgrade or prune?) — fix with: pi-use pi | pi-use bolt | pi-use pig"
+        die "drift: $pi_link -> ${target:-MISSING} is a dangling link — the target is gone (mise/github upgrade or prune?) — fix with: pi-use pi | pi-use bolt | pi-use pig"
     fi
 }
 

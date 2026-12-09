@@ -922,11 +922,23 @@ check "mise: the deprecated default_packages_file settings never come back" \
 check_has "mise: tmux is managed by mise (not apt/brew)" \
     '^tmux ' "$MISE_CFG"
 
-check_has "mise: sesh managed by mise (ubi backend)" \
-    'ubi:joshmedeski/sesh' "$MISE_CFG"
+check_has "mise: sesh managed by mise (github backend)" \
+    'github:joshmedeski/sesh' "$MISE_CFG"
 
-check_has "mise: lf managed by mise (ubi backend)" \
-    'ubi:gokcehan/lf' "$MISE_CFG"
+check_has "mise: lf managed by mise (github backend)" \
+    'github:gokcehan/lf' "$MISE_CFG"
+
+# DeepFilterNet's release asset is a bare binary named `deep-filter-<version>`, so
+# without `bin` the shim itself carries the version and dies on every upgrade.
+check_has "mise: DeepFilterNet's binary is named deep-filter, not deep-filter-<version>" \
+    'bin[[:space:]]*=[[:space:]]*"deep-filter"' "$MISE_CFG"
+
+# mise removed the `ubi` backend in 2026.11.14+; a config naming a ubi: tool fails
+# every `mise install` with "the ubi backend was removed from mise" and warns on
+# every shell prompt. All four tools moved to `github:` (same owner/repo, no
+# options needed), so the backend name must never come back.
+check_not "mise: the removed ubi backend is tombstoned" \
+    'ubi:' "$MISE_CFG"
 
 # ── PiG (the harness this repo provisions) ────────────────────────────────
 # PiG is the ONE harness mise owns, and unlike every neighbour it is pinned to an
@@ -936,26 +948,24 @@ check_has "mise: lf managed by mise (ubi backend)" \
 # review). `latest` here would move it silently on the next `mise upgrade`, which is
 # why the pin is matched as x.y.z specifically rather than as "a version string".
 _pig_table_block() {
-    _table_block '[tools."ubi:MichaelKinsy/PiG"]'
+    _table_block '[tools."github:MichaelKinsy/PiG"]'
 }
-check_has "mise: PiG is declared as a ubi table entry" \
-    '^\[tools\."ubi:MichaelKinsy/PiG"\]$' "$MISE_CFG"
+check_has "mise: PiG is declared as a github table entry" \
+    '^\[tools\."github:MichaelKinsy/PiG"\]$' "$MISE_CFG"
 # The entry's own assignment lines. A key written after a table header belongs to
 # THAT table in TOML, so this block is the whole entry — which is what makes the
-# assertions below precise (exe present, and nothing else nested in by accident).
+# assertions below precise (the pin is the only key, and nothing else nested in).
 check_has "mise: the PiG pin is an exact x.y.z" \
     '^version[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"$' <(_pig_table_block)
 check_not "mise: the PiG pin never floats on latest" \
     'latest' <(_pig_table_block)
-# `exe` is load-bearing, not cosmetic: ubi looks for an archive member matching the
-# repo name and PiG's release ships the binary as `pig`, so without it `mise install`
-# fails with "could not find any files matching [PiG*]".
-check_has "mise: the PiG entry names exe = pig (ubi cannot guess the archive member)" \
-    '^exe[[:space:]]*=[[:space:]]*"pig"$' <(_pig_table_block)
-check "mise: the PiG entry holds exactly version + exe (no key nested in it)" \
-    test "$(_pig_table_block | wc -l | tr -d ' ')" = 2
+# No `exe` option: the github backend extracts the whole archive and puts every
+# executable on PATH, so it finds `pig` without being told the name (the option
+# only existed because ubi looked for an archive member named like the repo).
+check "mise: the PiG entry holds exactly one key, the version pin" \
+    test "$(_pig_table_block | wc -l | tr -d ' ')" = 1
 check_not "mise: the PiG pin never reappears in the floating key form" \
-    '"ubi:MichaelKinsy/PiG"[[:space:]]*=[[:space:]]*"latest"' "$MISE_CFG"
+    '"github:MichaelKinsy/PiG"[[:space:]]*=[[:space:]]*"latest"' "$MISE_CFG"
 
 # ── nono (§8-admitted kernel FS boundary) ───────────────────────────────────
 # Admitted 2026-11-21 with one condition: the telemetry opt-outs stay declared
@@ -3286,7 +3296,7 @@ if command -v pi-use >/dev/null 2>&1; then
         bash -c '[[ "$(readlink -f "$HOME/.local/bin/pi-use")" == "$1" ]]' _ "$_PI_USE"
 
     # Behavioural, on a fake binary — PiG's two preconditions ARE the contract.
-    # The link must carry the RESOLVED path (a mise/ubi install lives outside
+    # The link must carry the RESOLVED path (a mise/github install lives outside
     # ~/.local/bin, so a relative `pig` target dangles and leaves `pi` unrunnable),
     # stay runnable, and read back as pig through `current`. $0 is the script path,
     # passed by check().
@@ -3449,7 +3459,7 @@ if command -v pi-use >/dev/null 2>&1; then
         fi
     else
         _skip "pig: shared-mode host probes (version shapes, no ~/.pig/agent, shell export)" \
-            "pig is not installed on this host (mise install; the pin is ubi:MichaelKinsy/PiG)"
+            "pig is not installed on this host (mise install; the pin is github:MichaelKinsy/PiG)"
     fi
 
     if [ -e "$HOME/.local/bin/pi-bolt" ]; then
@@ -4064,7 +4074,7 @@ check_has "agents-update: updates Claude Code via its own updater" \
 # old refusal (`test "$variant" = pig`) is gone because it is no longer true of the
 # target: under PiG `pi` IS the harness mise just bumped.
 check_has "agents-update: bumps the PiG pin through mise (--bump, the reviewable diff)" \
-    "mise upgrade --bump 'ubi:MichaelKinsy/PiG'" "$_AGENTS_UPDATE"
+    "mise upgrade --bump 'github:MichaelKinsy/PiG'" "$_AGENTS_UPDATE"
 check_not "agents-update: the old 'refuses to self-update under pig' branch is gone" \
     'test "\$variant" = pig' "$_AGENTS_UPDATE"
 check_not "agents-update: no vendored pin left to compare" \

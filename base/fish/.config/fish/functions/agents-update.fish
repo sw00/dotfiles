@@ -61,8 +61,8 @@ function agents-update --description 'Update PiG, pi and Claude Code, then flag 
         # `--bump` rewrites the pinned line in the stowed config.toml, i.e. in the
         # repo. That rewrite is the point: the version move arrives as a reviewable
         # diff instead of floating forward with every `mise upgrade`.
-        if not mise upgrade --bump 'ubi:MichaelKinsy/PiG'
-            echo 'agents-update: mise upgrade --bump ubi:MichaelKinsy/PiG failed (offline?) — staying on the installed pin' >&2
+        if not mise upgrade --bump 'github:MichaelKinsy/PiG'
+            echo 'agents-update: mise upgrade --bump github:MichaelKinsy/PiG failed (offline?) — staying on the installed pin' >&2
         end
         set pig_after (env PIG_VERSION_FORMAT=pi pig --version 2>/dev/null | string match -r '^[0-9]+\.[0-9]+\.[0-9]+' | head -1)
         test -n "$pig_before"; or set pig_before unknown

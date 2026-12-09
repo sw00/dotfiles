@@ -26,9 +26,9 @@ git-lfs     = "latest"
 # tmux-fingers is handled by TPM (see tmux.conf); not needed here.
 tmux              = "latest"
 # sesh (smart session manager) and lf (file manager) have no core registry
-# entry; the ubi backend installs their prebuilt GitHub release binaries.
-"ubi:joshmedeski/sesh" = "latest"
-"ubi:gokcehan/lf"      = "latest"
+# entry; the github backend installs their prebuilt GitHub release binaries.
+"github:joshmedeski/sesh" = "latest"
+"github:gokcehan/lf"      = "latest"
 mutagen          = "latest"   # two-way file sync over SSH (aqua:mutagen-io/mutagen)
 
 # ── Documents / reporting ────────────────────────────────────────────────────
@@ -76,7 +76,12 @@ bitwarden = "latest"
 # it is actually installed, so it has to be spelled out.
 "pipx:terravision" = "latest"
 "pipx:python-dotenv" = "latest"
-"ubi:rikorose/DeepFilterNet" = "latest"
+# DeepFilterNet publishes the release as a bare per-platform binary named
+# `deep-filter-<version>`, so the github backend would install (and shim) the
+# version in the command name. `bin` pins it to upstream's own name, which also
+# survives an upgrade. Inline table form: a [tools."..."] header here would
+# capture every key that follows it into this tool.
+"github:rikorose/DeepFilterNet" = { version = "latest", bin = "deep-filter" }
 "npm:ccusage" = "latest"
 # Two tools are deliberately uv-managed, NOT mise entries (no registry/aqua
 # entry; uv owns their venvs): `uv tool list` → repowise, skills-ref.
@@ -120,15 +125,16 @@ os = ["linux"]
 # reason (it rewrites the line below; the diff is the review).  A floating
 # `latest` would move it silently on the next `mise upgrade`.
 #
-# `exe` is required, not cosmetic: ubi looks for an archive member matching the
-# repo name and the release ships the binary as `pig`, so without it install
-# fails with "could not find any files matching [PiG*]" (verified 2026-11-16).
-[tools."ubi:MichaelKinsy/PiG"]
+# `exe` needs no replacement: the github backend extracts the whole archive and
+# puts every executable in it on PATH, so it finds `pig` without being told the
+# name. (mise removed the `ubi` backend in 2026.11.14+, which made this entry, and
+# every `mise install`, fail with "the ubi backend was removed from mise".)
+[tools."github:MichaelKinsy/PiG"]
 version = "0.9.0"
-exe = "pig"
 
 # nono is the kernel FS boundary admitted under §8 on 2026-11-21 (docs/AGENT-SAFETY.md).
-# `ubi:` is deprecated in mise 2027.1.0, so the registry's `github:` backend owns it.
+# The registry's `github:` backend owns nono: mise dropped the ubi backend it was
+# first admitted on (2026.11.14+), and the registry entry now resolves to github.
 # Exact pin: a version move under the boundary is a safety change, not a tool refresh.
 [tools."github:nolabs-ai/nono"]
 version = "0.82.0"
@@ -150,7 +156,7 @@ version = "0.82.0"
 #
 # Keep only tool-support packages here (tmux plugins, scripts).  Project
 # dependencies belong in a per-project venv/.mise.toml, and a CLI tool belongs on
-# a mise backend (aqua:, ubi:, npm:, pypi:) rather than in this list.
+# a mise backend (aqua:, github:, npm:, pypi:) rather than in this list.
 #
 # node has no equivalent on purpose: every global npm tool this repo wants is a
 # mise entry of its own (`npm:ccusage`, `npm:tokscale`, plus `npm:ntn` in the

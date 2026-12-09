@@ -180,8 +180,8 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   SILENCE: a pipe-pane job's output is dropped, so a wrong snippet looks exactly like
   a working one until someone is on that machine. Next action: on a WSL host, `pwt
   <slug>`, switch to another window while an agent settles, and confirm a toast; if
-  there is none, the documented escalation is `ubi:joshmedeski/wsl-notify-send` (ubi =
-  mise-managed, so no Brewfile/apt parity work). `tmux set -g @pwt_notify 0` mutes
+  there is none, the documented escalation is `github:joshmedeski/wsl-notify-send` (mise-managed,
+  so no Brewfile/apt parity work). `tmux set -g @pwt_notify 0` mutes
   the pushes meanwhile — the `!` alert flag and the C-w panel are independent of them.
 
 ## Deferred — judgment, not blocked

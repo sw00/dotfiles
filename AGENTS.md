@@ -33,7 +33,7 @@ the regression suite (CI runs it on every push).
 - Hostname scheme: `<model><variant><generation>` (x13yg2, x1eg2, mbpm3).
   WSL hostname follows the Windows machine name; renaming = Rename-Computer
   on Windows + reboot, then rename the matching `hosts/` dir.
-- Package placement is mise-first: `mise registry <tool>`, else `ubi:org/repo`
+- Package placement is mise-first: `mise registry <tool>`, else `github:org/repo`
   for GitHub-release binaries. brew/apt/winget keep only bootstrap prereqs
   (stow, git-crypt, fish, mise itself), tools with no prebuilt binaries
   (tig, graphviz, mosh), platform integrations (pinentry, wslu, wireguard), and
@@ -54,7 +54,7 @@ the regression suite (CI runs it on every push).
   from the active release at load time (`base/pi/.pi/agent/extensions/subagent/`).
   check.sh tombstones any forced `pi update` / `claude update` reappearing in
   bootstrap.sh.
-- Adding a system-package-only tool (not in mise/aqua/ubi) requires exactly
+- Adding a system-package-only tool (not in mise/aqua/github) requires exactly
   three touch points: (1) `Brewfile-base` for macOS brew, (2) `ensure_system_tools()`
   `wanted` array in `bootstrap.sh` for Linux/WSL apt/dnf/pacman, (3) the parity
   loop in `check.sh` that asserts Brewfile-base ↔ ensure_system_tools consistency.

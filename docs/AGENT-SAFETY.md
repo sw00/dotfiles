@@ -500,7 +500,7 @@ or the `upstream pi:` line.
 
 | Dep | Role | Pin | Updated by |
 |---|---|---|---|
-| PiG | intended default harness (flip **not executed**, §6) | exact, `ubi:` (`0.9.0`, `base/mise/.config/mise/config.toml:111-113`) | `agents-update` (`mise upgrade --bump`) |
+| PiG | intended default harness (flip **not executed**, §6) | exact, `github:` (`0.9.0`, `base/mise/.config/mise/config.toml:111-128`) | `agents-update` (`mise upgrade --bump`) |
 | pi (upstream) | rollback + subagent example | self-managed | `agents-update` |
 | pi-bolt | second rollback (decision C2) | self-managed | `agents-update` |
 | node 22 (≥22.13) | runs TS extensions and L3 | mise `"22"` | mise |

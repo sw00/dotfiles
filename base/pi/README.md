@@ -121,7 +121,7 @@ Rules that follow from the table:
   a value written there would follow you back into upstream pi. **`~/.pig` is
   PiG's SDK/Piglet cache only** — never stow it, never merge it into
   `~/.pi/agent`, never delete it as "duplicate config". PiG is provisioned by
-  mise (`ubi:MichaelKinsy/PiG`, pinned) and moves with `mise upgrade`; it has no
+  mise (`github:MichaelKinsy/PiG`, pinned) and moves with `mise upgrade`; it has no
   self-update, so `agents-update` bumps the pin rather than calling
   `pi update --self`. **PiG never writes the settings template** — the template
   is intent and is pushed with `pi-settings-apply`, exactly as on the other
