@@ -1,0 +1,18 @@
+# Third-party user-scope skills, one line each: the skill name, a TAB, then
+# whatever `npx skills add` accepts as a source. skills-sync installs each one;
+# check.sh accepts a ~/.agents/skills directory only when it is owned by Paseo or
+# listed here.
+#
+# Nothing on this list is committed as content. The repo records WHERE a skill
+# came from, never a copy of it: third-party skills are upstream's code, they
+# update on their own schedule, and a copy in git is a fork nobody maintains.
+# Skills written FOR this repo are the exception and live in a stow package
+# (base/pi/.pi/agent/skills for pi-native ones) — see docs/SKILLS.md.
+#
+# Add a `@ref` (owner/repo@v1.2.3) when you need the install to be reproducible;
+# a bare owner/repo follows the default branch, and the source commit the CLI
+# resolved is recorded only in the host-local ~/.agents/.skill-lock.json.
+archify	archify.si
+improve-codebase-architecture	mattpocock/skills
+codebase-design	mattpocock/skills
+grill-me	mattpocock/skills

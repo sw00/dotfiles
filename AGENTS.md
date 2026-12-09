@@ -135,6 +135,7 @@ A plan's only required header is `> **Status:** draft | in-progress | landed (<c
 **Tiling WM keybinding table**: `docs/TILING.md`
 **Waiting on CI or long-running processes** (measured cache TTLs): `docs/POLLING.md`
 **Worktrees and workstreams (`wt`)**: `docs/WT.md`
+**Agent skills**: `docs/SKILLS.md`
 **Pending work**: `TODO.md`
 **Before changing provisioning behaviour** (`bootstrap.sh`, `check.sh`, `os/wsl/up.sh`):
 skim `docs/GOTCHAS.md` and `TODO.md` first, then `.pi/plans/` if it exists — the

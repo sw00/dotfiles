@@ -16,8 +16,10 @@
 # still runs in both modes. A deferred check never prints ✓ and is never counted as
 # passed; only a CHECK_FULL/CI run's pass count means anything.
 #
-# Measured on mbpm3 (2026-11): ~48s full, ~8s fast, ~765 checks. Do not trust a
-# number you have not measured — run it in the foreground, or poll for "── Results".
+# Measured on mbpm3 (2026-12): 561 checks in the fast tier, 57 deferred to full.
+# The 2026-11 timings (~48s full, ~8s fast) still describe the same work. Do not
+# trust a number you have not measured — run it in the foreground, or poll for
+# "── Results".
 #
 # While iterating on one behavioural block, extract it into a scratch script with a
 # `check()` stub instead of re-running everything:
@@ -1673,6 +1675,7 @@ check "guard: does not claim an undeclared tool" \
 declare -A _brew_exempt=(
     [localstack/tap/localstack-cli]="LocalStack CLI; installed once, left unmanaged"
     [tmux-fingers]="tap formula; TPM is the plugin path"
+    [trivy]="work tooling — installed for work, never part of this repo's provisioning"
 )
 if command -v brew >/dev/null 2>&1; then
     _decl=$(_brew_declared)
@@ -2159,7 +2162,9 @@ if missing:
 # SHELL_TOOLS in lib/mutation-guard.ts lists "bash" and "hypa_shell", and the
 # infra write-gate, the /check classifier and the publish guard all read that one
 # list — but the hypa twin is what the rest of the stack (paths, truncation) is
-# written against, so the agent lists stay hypa-only.
+# written against, so the agent lists stay hypa-only. The web-access extension's
+# tools are the one exception, and only the research agent names them: without a
+# name in `tools:` the subagent process loads the extension and cannot call it.
 _native_agent_tools=$(grep -REn '^tools:.*(^|[^_a-z])(bash|read|grep|find|ls)([^_a-z]|$)' \
     "$DOTFILES"/base/pi/.pi/agent/agents/ 2>/dev/null || true)
 check "pi: agents request the hypa tools, not the replaced builtins" \
@@ -2169,7 +2174,7 @@ check "pi: agents request the hypa tools, not the replaced builtins" \
 # so a typo (`hypa_grp`) silently leaves that agent without the tool.
 _bad_agent_tools=$(grep -hE '^tools:' "$DOTFILES"/base/pi/.pi/agent/agents/*.md \
     | tr ',' '\n' | sed -E 's/^tools:[[:space:]]*//' | tr -d ' ' \
-    | grep -v '^$' | grep -vE '^(hypa_read|hypa_grep|hypa_find|hypa_ls|hypa_shell|edit|write)$' \
+    | grep -v '^$' | grep -vE '^(hypa_read|hypa_grep|hypa_find|hypa_ls|hypa_shell|edit|write|web_search|fetch_content|get_search_content|source_check)$' \
     | sort -u || true)
 check "pi: agent tools: lists use only known tool names" \
     test -z "$_bad_agent_tools"
@@ -2526,29 +2531,74 @@ if bad:
     sys.stderr.write("unpinned package(s): " + ", ".join(bad) + chr(10))
     sys.exit(1)
 ' "$_PI_SETTINGS_TEMPLATE"
-# User-scope agent skills have two provenance classes and both must be visible:
-# the skills manager records what it installed (source + commit per skill) in
-# ~/.agents/.skill-lock.json, and the Paseo app ships its own. Anything else on
-# disk is unmanaged drift — a hand-copied skill that no update path replaces and
-# no diff ever reviews. Host-local: skipped where the directory is absent (CI).
-_AGENTS_SKILLS_NAME="agents: every user-scope skill has a recorded source (lock or app)"
+# User-scope agent skills have three legitimate owners and check.sh must see one
+# of them. Pinned: the skill is third-party, so the repo records its SOURCE in
+# base/skills/.agents/.skill-pins.txt and never a copy of its files. Authored: a
+# stow link out of a package, because then the text is ours and belongs in git.
+# App: the Paseo app writes its own and records them in
+# .paseo-managed-files.json. Anything else is a copy nothing updates and no fresh
+# host reproduces. Claude Code reads ~/.claude/skills and NOT the shared dir, so
+# the fan-out is checked too — a shared skill it cannot see is the same bug in
+# slower form. Host-local: skipped where the directory is absent (CI).
+_AGENTS_SKILLS_NAME="agents: every user-scope skill has an owner (stow, pin, or app)"
 if [ ! -d "$HOME/.agents/skills" ]; then
     # No user-scope skills on this host (CI image): say so, do not report a pass.
     _skip "$_AGENTS_SKILLS_NAME" "no ~/.agents/skills on this host"
 else
     check "$_AGENTS_SKILLS_NAME" bash -c "python3 -c \"
-import json, os, sys
-root = os.path.join(os.environ['HOME'], '.agents', 'skills')
-dirs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+import os, sys
+home = os.environ['HOME']
+root = os.path.join(home, '.agents', 'skills')
+# Authored skills are stowed from ANY package under base/, so the test is whether
+# the link resolves into this repo — not whether it names base/skills.
+base = os.path.join(os.path.realpath('$DOTFILES'), 'base')
+pins = set()
 try:
-    locked = json.load(open(os.path.join(os.environ['HOME'], '.agents', '.skill-lock.json'))).get('skills', {})
+    for line in open(os.path.join(home, '.agents', '.skill-pins.txt')):
+        line = line.split('#')[0].strip()
+        # Two fields or it is not a pin: skills-sync needs name AND source, so a
+        # name-only line would read as owned here while being skipped there —
+        # green check, host that never installs the skill.
+        fields = line.split()
+        if len(fields) >= 2:
+            pins.add(fields[0])
 except OSError:
-    locked = {}
-# Paseo ships its own skills and records nothing here; anything ELSE without a
-# lock entry is a hand copy no update path replaces.
-bad = [d for d in dirs if d not in locked and not d.startswith('paseo')]
+    pass
+
+def vendored(path):
+    # stow --no-folding links the FILES inside a skill dir, so the dir itself is
+    # real: one level down is where a link resolving into the package lives.
+    for entry in os.listdir(path):
+        if os.path.realpath(os.path.join(path, entry)).startswith(base + os.sep):
+            return True
+    return False
+
+bad = []
+for d in sorted(os.listdir(root)):
+    p = os.path.join(root, d)
+    if not os.path.isdir(p) or d.startswith('paseo') or d in pins:
+        continue
+    if vendored(p):
+        continue
+    bad.append(d)
 if bad:
-    sys.stderr.write('unmanaged skill dir(s): ' + ', '.join(bad) + chr(10))
+    sys.stderr.write('skill dir(s) with no owner: ' + ', '.join(bad) + chr(10))
+    sys.exit(1)
+\""
+    check "agents: Claude Code sees every shared user skill" bash -c "python3 -c \"
+import os, sys
+home = os.environ['HOME']
+shared = os.path.join(home, '.agents', 'skills')
+claude = os.path.join(home, '.claude', 'skills')
+if not (os.path.isdir(shared) and os.path.isdir(claude)):
+    sys.exit(0)
+missing = [d for d in sorted(os.listdir(shared))
+           if os.path.isdir(os.path.join(shared, d))
+           and not d.startswith('paseo')
+           and not os.path.exists(os.path.join(claude, d))]
+if missing:
+    sys.stderr.write('shared skill(s) Claude Code cannot see: ' + ', '.join(missing)
+                     + chr(10) + 'fix: skills-sync' + chr(10))
     sys.exit(1)
 \""
 fi
@@ -2604,24 +2654,12 @@ if command -v fish >/dev/null 2>&1; then
     check "pi-settings-apply: parses (fish -n)" \
         fish -n "$_PI_SETTINGS_APPLY"
 fi
-# The merge policy is asserted on the code as well as behaviourally: the
-# functional tests below can only pin one case each.
-check_has "pi-settings-apply: template wins per top-level key" \
-    'for k in template:' "$_PI_SETTINGS_APPLY"
-# ...except packages, where a live `pi install` / `pi remove` must survive
-# (silently reverting a deliberate act is the bug the old keep-set existed for).
-check_has "pi-settings-apply: packages is live-wins (a pi install is deliberate)" \
-    'if k == "packages" and k in live:' "$_PI_SETTINGS_APPLY"
-# ...while live-only keys survive by default, which is what makes the per-host
-# lastChangelogVersion safe with no keep-list in the function.
-check_has "pi-settings-apply: live-only keys are preserved unless --prune" \
-    'if not PRUNE:' "$_PI_SETTINGS_APPLY"
-# A stow symlink would put the write in the repo — the exact failure this exists
-# to end — so a real write refuses it; a dry run may still read through it.
-check_has "pi-settings-apply: refuses to write through a stow symlink" \
-    'a stow link puts the write in the repo' "$_PI_SETTINGS_APPLY"
-# The keep-set is gone on purpose: preservation-by-default replaced it, so its
-# return would be a design regression, not a feature.
+# The merge policy is pinned BEHAVIOURALLY, in the _full group below: template
+# wins, packages live-wins, live-only preserved, --prune drops, -n writes nothing,
+# a torn file is archived then rebuilt, a stow link is refused. The code-string
+# twins that used to sit here pinned a rename, not a regression, and CI runs the
+# behavioural group (its workflow installs fish), so they added no coverage —
+# PRINCIPLES.md rule 14. What stays a code pin is what behaviour cannot reach.
 check_not "pi-settings-apply: no keep-set reappears (preservation made it moot)" \
     'KEEP = ' "$_PI_SETTINGS_APPLY"
 check_has "pi-settings-apply: writes atomically (os.replace)" \
@@ -2630,16 +2668,10 @@ check_has "pi-settings-apply: verifies exact bytes after writing" \
     'if now == out:' "$_PI_SETTINGS_APPLY"
 check_has "pi-settings-apply: bounds the retry loop" \
     'for attempt in range\(3\)' "$_PI_SETTINGS_APPLY"
-check_has "pi-settings-apply: treats a torn write as recoverable, not an error" \
-    'except json\.JSONDecodeError' "$_PI_SETTINGS_APPLY"
-check_has "pi-settings-apply: an unreadable file is archived, not silently replaced" \
-    'settings\.json\.unparsable-' "$_PI_SETTINGS_APPLY"
 check_has "pi-settings-apply: rejects non-object JSON too" \
     'JSON but not an object' "$_PI_SETTINGS_APPLY"
 check_has "pi-settings-apply: a retry-path torn write is archived, not dropped" \
     'torn_backup = archive_bytes\(raw2\)' "$_PI_SETTINGS_APPLY"
-check_has "pi-settings-apply: a missing live file is created from the template (code)" \
-    'fresh = not os\.path\.lexists\(live_path\)' "$_PI_SETTINGS_APPLY"
 
 if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     # The whole functional group is gated: each check runs the real fish helper
@@ -4061,6 +4093,22 @@ check_has "pi-smoke: a missing override file warns instead of vanishing" \
 # than `completions/*`, so the negation below it did nothing.
 check "fish: no own function, conf.d or completion file is untracked or ignored (allowlist trap)" \
     bash -c "cd '$DOTFILES' && test -z \"\$(git ls-files --others --exclude-standard base/fish/.config/fish/functions/ base/fish/.config/fish/conf.d/ base/fish/.config/fish/completions/; git ls-files --others --ignored --exclude-standard base/fish/.config/fish/functions/ base/fish/.config/fish/conf.d/ base/fish/.config/fish/completions/)\""
+
+# The pin list is a file the owner edits by hand, and the first cut of this
+# rewrite truncated it: a failed filter left an empty temp file and the mv ran
+# anyway. One case is enough — comments and the other pins survive, the target
+# appears exactly once, the new source lands, the old one is gone.
+check "skills-add: the pin rewrite keeps comments and the other pins" \
+    bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+        f="$d/pins"
+        printf "# header\n# another\narchify\told.source\ngrill-me\tmattpocock/skills\n" > "$f"
+        SRC="$1" PINS="$f" fish -c "source \$SRC; __skills_set_pin \$PINS archify archify.si" >/dev/null 2>&1 || exit 1
+        grep -qx "# header" "$f" || exit 1
+        grep -qx "# another" "$f" || exit 1
+        grep -q "^grill-me" "$f" || exit 1
+        test "$(grep -c "^archify" "$f")" -eq 1 || exit 1
+        grep -q "archify.si" "$f" || exit 1
+        ! grep -q "old.source" "$f"' _ "$DOTFILES/base/fish/.config/fish/functions/__skills_set_pin.fish"
 
 # fish autoloads a function ONLY from a file named after it. A helper defined
 # inside another function's file is therefore an unknown command until that file

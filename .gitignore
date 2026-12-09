@@ -16,7 +16,8 @@ vim/.netrwhist
 # `functions/*` rather than `functions/`.
 # Tracked: config.fish, fish_plugins, conf.d/{ssh-agent,ssh-locale,wsl,mise,pig}.fish,
 #          functions/{tt,pi-prune-sessions,pi-settings-apply,agents-update,
-#          git-prune-merged}.fish
+#          git-prune-merged,skills-add,skills-sync,__skills_link_claude,
+#          __skills_set_pin,__skills_pins}.fish
 # A NEW own-file is invisible until it is negated below — check.sh asserts one
 # negation per own-file for exactly that reason.
 base/fish/.config/fish/functions/*
@@ -25,6 +26,11 @@ base/fish/.config/fish/functions/*
 !base/fish/.config/fish/functions/pi-settings-apply.fish
 !base/fish/.config/fish/functions/agents-update.fish
 !base/fish/.config/fish/functions/git-prune-merged.fish
+!base/fish/.config/fish/functions/skills-add.fish
+!base/fish/.config/fish/functions/skills-sync.fish
+!base/fish/.config/fish/functions/__skills_link_claude.fish
+!base/fish/.config/fish/functions/__skills_set_pin.fish
+!base/fish/.config/fish/functions/__skills_pins.fish
 base/fish/.config/fish/completions/*
 base/fish/.config/fish/conf.d/*
 !base/fish/.config/fish/conf.d/wsl.fish

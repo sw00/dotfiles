@@ -346,3 +346,18 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
       os/macos/flameshot (savePath is platform-forced).
 - Rejected after audit: lnav (stock samples), neofetch (stock dump), rnnoise
   (binary asset), opencode (config gone, likely retired). gh done (base/git).
+
+## Open — agent skills (2026-12-09)
+
+`docs/SKILLS.md` is the contract; third-party skills are pinned by source in
+`base/skills/.agents/.skill-pins.txt`, never copied into the repo.
+
+- [ ] `skills-sync` has never run against a fresh `HOME`, so "a new machine can
+      restore every skill" is still a design argument. Test it with a throwaway
+      HOME; it costs four network installs.
+- [ ] The pins are bare `owner/repo`, so they follow upstream's default branch
+      and two hosts can hold different content. Resolve the current commit per
+      source and write `owner/repo@<sha>` if that drift matters.
+- [ ] `pi-use` still carries 17 checks that no one has audited against
+      PRINCIPLES.md rule 14; several look like value pins with no behavioural
+      twin.
