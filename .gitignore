@@ -43,3 +43,7 @@ pi-session-*.html
 
 # Scratch clones (work repos cloned locally, not dotfiles content)
 /src/
+
+# Session scratch written by the planner/oracle subagent. Ignored HERE, not only by
+# the host's global gitignore: `git add -A` in this repo must never stage a plan.
+.pi/plans/

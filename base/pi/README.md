@@ -475,6 +475,10 @@ only, and never written by pi. The file pi actually reads and rewrites is
 the template by `pi-settings-apply`. Other deployments own their own template
 and any host-specific overlay extensions in their deployment repositories — they
 are NOT tracked here, and the shared core must stay free of references to them.
+The one exception, and the shape any future one must take: `publish-guard.ts`
+defaults its secret store to this deployment's `~/dotfiles/secrets/env.fish` and
+reads `PI_SECRETS_FILE` first, so a copy elsewhere needs no edit. `check.sh`
+allows that literal in that file and no other.
 `check.sh` enforces this.
 
 ## settle-notify

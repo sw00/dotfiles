@@ -28,7 +28,7 @@ retry. `auth: true` only on explicit request.
 ## Agent skills location
 
 Project skills: `.agents/skills/`, never `.pi/skills/`. User skills: `~/.agents/skills/`;
-Claude Code does not read that — link into `~/.claude/skills`; `docs/SKILLS.md`.
+Claude Code cannot read that — link into `~/.claude/skills`.
 
 ## Process safety
 

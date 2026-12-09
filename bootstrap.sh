@@ -927,9 +927,21 @@ _prune_dangling_stow_links() {
     # A symlink whose missing target sits inside $DOTFILES is stale by
     # definition, so removing it is safe and idempotent; the restow that follows
     # recreates live links.
-    local roots=("$HOME/.config" "$HOME/bin" "$HOME/.local/bin" "$HOME/.ssh")
-    local root l t dir removed=0
-    for root in "${roots[@]}"; do
+    # Stow targets beyond ~/.config: deleting a file from base/pi or base/skills
+    # strands its link in ~/.pi or ~/.agents (--restow keeps it), which is what the
+    # wrap-up skill-to-prompt move did. Depth 0 is recursive; ~/.pi and ~/.pi/agent
+    # are walked at depth 1 only, plus the four stowed agent subdirs, because
+    # install/, sessions/ and cache/ are runtime state and a recursive find over
+    # them takes minutes.
+    local roots=("$HOME/.config:0" "$HOME/bin:0" "$HOME/.local/bin:0" "$HOME/.ssh:0"
+                 "$HOME/.agents:0" "$HOME/.hypa-pi:0"
+                 "$HOME/.pi/agent/skills:0" "$HOME/.pi/agent/prompts:0"
+                 "$HOME/.pi/agent/agents:0" "$HOME/.pi/agent/extensions:0"
+                 "$HOME/.pi:1" "$HOME/.pi/agent:1")
+    local entry root depth l t dir removed=0
+    for entry in "${roots[@]}"; do
+        root="${entry%:*}"
+        depth="${entry##*:}"
         [[ -d "$root" ]] || continue
         while IFS= read -r l; do
             # Portable dangling test. `find -xtype l` would be the natural way,
@@ -949,7 +961,11 @@ _prune_dangling_stow_links() {
                     removed=$((removed + 1))
                     ;;
             esac
-        done < <(find "$root" -type l 2>/dev/null)
+        done < <(if [[ $depth == 1 ]]; then
+                     find "$root" -maxdepth 1 -type l 2>/dev/null
+                 else
+                     find "$root" -type l 2>/dev/null
+                 fi)
     done
     [[ $removed -gt 0 ]] && log "pruned $removed dangling stow link(s)"
     return 0

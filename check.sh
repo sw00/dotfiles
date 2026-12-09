@@ -516,9 +516,25 @@ section "Dangling stow links"
 if [[ -n "${CI:-}" ]]; then
     _skip "no dangling symlinks into the repo" "CI environment"
 else
-    _dangling=0
-    for _root in "$HOME/.config" "$HOME/bin" "$HOME/.local/bin" "$HOME/.ssh"; do
+    - _dangling=0
+    # <root>:<depth> — depth 0 is recursive. ~/.pi and ~/.agents are stow targets
+    # too: deleting a file from base/pi or base/skills strands its link there
+    # (stow --restow keeps it), which is what the wrap-up skill-to-prompt move did.
+    # ~/.pi is walked at depth 1 plus its four stowed agent subdirs because
+    # install/, sessions/ and cache/ are runtime state and a recursive find over
+    # them takes minutes.
+    for _entry in "$HOME/.config:0" "$HOME/bin:0" "$HOME/.local/bin:0" "$HOME/.ssh:0" \
+                  "$HOME/.agents:0" "$HOME/.hypa-pi:0" \
+                  "$HOME/.pi/agent/skills:0" "$HOME/.pi/agent/prompts:0" \
+                  "$HOME/.pi/agent/agents:0" "$HOME/.pi/agent/extensions:0" \
+                  "$HOME/.pi:1" "$HOME/.pi/agent:1"; do
+        _root="${_entry%:*}"
         [[ -d "$_root" ]] || continue
+        if [[ "${_entry##*:}" == 1 ]]; then
+            _find=(find "$_root" -maxdepth 1 -type l)
+        else
+            _find=(find "$_root" -type l)
+        fi
         while IFS= read -r _l; do
             # Portable dangling test: macOS find has no -xtype (and with stderr
             # discarded it silently matches nothing, i.e. a false negative).
@@ -529,7 +545,7 @@ else
                 _dangling=$((_dangling + 1))
                 printf '      %s -> %s\n' "${_l#"$HOME"/}" "$_t"
             fi
-        done < <(find "$_root" -type l 2>/dev/null)
+        done < <("${_find[@]}" 2>/dev/null)
     done
     if [[ $_dangling -eq 0 ]]; then
         _ok "no dangling symlinks into the repo"
@@ -1733,6 +1749,17 @@ check "pi shared core: no telegram/agentbox/tg-* references (deployment leakage)
         '$DOTFILES/base/pi/.pi/agent/APPEND_SYSTEM.md' \
         '$DOTFILES/base/pi/.pi/agent/AGENTS.md' \
         '$DOTFILES/base/pi/.pi/agent/settings.desired.json'"
+
+# The core may not learn a deployment's paths either. Exactly one runtime file may
+# name one, and it is the publish guard's default secret store — overridable
+# through PI_SECRETS_FILE, which is how a copy on another deployment reads its own
+# store instead of a path that is not there. An allowlist of one FILE, not a grep
+# for bad names, so a second path fails even when it looks innocent. Test fixtures
+# (`*.test.ts`) are excluded on purpose: they name a repo dir nothing reads.
+_pi_core_paths=$(grep -rl dotfiles "$DOTFILES/base/pi/.pi/agent" --include='*.ts' \
+    | grep -v '\.test\.ts$' | sort)
+check "pi shared core: only the publish-guard default names a deployment path" \
+    test "$_pi_core_paths" = "$DOTFILES/base/pi/.pi/agent/extensions/publish-guard.ts"
 
 # Public documentation must remain deployment-blind. Host-specific details
 # belong in the deployment repository, not this general-purpose public repo.

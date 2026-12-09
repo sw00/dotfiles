@@ -16,10 +16,10 @@
 
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createOnToolCall, type GuardOptions } from "../publish-guard.ts";
+import { createOnToolCall, secretsFile, type GuardOptions } from "../publish-guard.ts";
 
 /** Not a credential shape, so only the exact-value half can match it. */
 const PLANTED = "planted-fake-value-0d1e2f";
@@ -241,4 +241,12 @@ test("blocked() has exactly the shape pi's tool_call hook expects", async () => 
   assert.equal(typeof res.reason, "string");
   assert.match(res.reason, /^publish-guard: blocked — /);
   assert.ok(res.reason.length > 20, "the reason must say what to do");
+});
+
+// ── the deployment seam ─────────────────────────────────────────────────────
+
+test("PI_SECRETS_FILE replaces the default secret store", () => {
+  assert.equal(secretsFile({ PI_SECRETS_FILE: "/elsewhere/env.fish" }), "/elsewhere/env.fish");
+  // Unset (or empty) keeps this deployment's repo as the store.
+  assert.equal(secretsFile({}), join(homedir(), "dotfiles", "secrets", "env.fish"));
 });

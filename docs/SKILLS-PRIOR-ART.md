@@ -118,7 +118,8 @@ why they sit under `~/.pi/agent/git/github.com/…`. Duplicate skill names keep 
 first definition and warn.
 
 So this machine already has three delivery channels in play: pi/pig packages
-(ponytail), stow (make-it-so, pairing, wrap-up), and `npx skills` global installs
+(ponytail), stow (`make-it-so`, `pairing`, plus the `wrap-up` and
+`second-opinion` prompts), and `npx skills` global installs
 (`~/.agents/skills`).
 
 ## What dotfiles practitioners actually do

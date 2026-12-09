@@ -133,3 +133,27 @@ whose rationale lives only in the commit is half-shipped.
   the suite already catches.
 - Undeclared ownership: a tool installed by two managers, a fact with two homes.
 - Ceremony instead of a guard: prose saying "don't" where a tombstone would hold.
+
+## Levels: machine-wide or this repo
+
+Every file is written for one audience, and the level decides who reads it.
+
+- **Machine-wide** — `base/*`, stowed into `$HOME`: harness config, global skills,
+  prompts, subagents, extensions, the pin list. Every repo's session reads it, so
+  it stays generic: no reference to this repo's paths, secrets, docs or conventions
+  beyond a named example. `base/pi/README.md` states the rule for the pi tree;
+  `check.sh` ("Pi shared-core boundary") guards the worst class.
+- **This repo** — `AGENTS.md`, `docs/`, `.agents/skills/`, `.pi/`: read only in
+  sessions started here, so it may name `bash check.sh`, `docs/SKILLS.md`,
+  `secrets/env.fish` and the rest.
+
+The failure to watch is the second level's text landing in the first: a stowed file
+that says "run `bash check.sh`" is an instruction another repo cannot follow. A
+named example ("such as `bash check.sh` in the dotfiles repo") is fine; an
+unqualified imperative is not. Where a deployment genuinely needs a path, it
+arrives through an environment variable the core reads — `PI_SECRETS_FILE` in the
+publish guard is the worked example, and the one path literal `check.sh` tolerates.
+
+Project-level pi locations (`.pi/skills`, `.pi/prompts`, `.pi/extensions`) are
+pi-only. `.agents/skills` is the Agent Skills location every harness scans, so
+project skills go there and `~/.agents/skills` is its machine-wide twin.

@@ -17,9 +17,9 @@ package and is committed.
 
 | owner | where the content lives | what the repo records | fits |
 |---|---|---|---|
-| **pinned** | `~/.agents/skills/<name>/`, installed by the skills CLI | a line in `.skill-pins.txt` | third-party skills (all four today) |
-| **authored** | a stow package, e.g. `base/pi/.pi/agent/skills/<name>/` | the skill itself | `make-it-so`, `pairing`, `wrap-up` — pi-native, they call `subagent` |
-| **app** | `~/.agents/skills/paseo*`, written by Paseo | `.paseo-managed-files.json` | the app's own six |
+| **pinned** | `~/.agents/skills/<name>/`, installed by the skills CLI | a line in `.skill-pins.txt` | third-party skills |
+| **authored** | a stow package, e.g. `base/pi/.pi/agent/skills/<name>/` | the skill itself | `make-it-so`, `pairing` — pi-native, they call `subagent` |
+| **app** | `~/.agents/skills/paseo*`, written by Paseo | nothing — `check.sh` exempts the `paseo*` prefix | the app's own six |
 
 `check.sh` fails on a `~/.agents/skills` directory with no owner, and on a shared
 skill Claude Code cannot see. That is the enforcement surface.
@@ -27,6 +27,16 @@ skill Claude Code cannot see. That is the enforcement surface.
 An authored skill that other harnesses must read would be stowed from a package
 into `~/.agents/skills`; none exists yet, so `base/skills` currently ships only
 the pin list.
+
+## Skill, or prompt template?
+
+Both become a `/` command, so what decides is what the text needs. A **prompt
+template** (`base/pi/.pi/agent/prompts/`, expanded to `/name` before it reaches
+the agent) fits a command you invoke by name, that reads no other files:
+`wrap-up`, `second-opinion`. A **skill** fits text the model must route to on its
+own — `description` sits in the prompt, the body loads on demand — or text that
+cites reference files: `archify`'s manuals, `codebase-design`'s two companions.
+Pinned skills stay in upstream's shape; we do not rewrite them to fit our layout.
 
 ## Adding a third-party skill
 
@@ -82,10 +92,14 @@ that yet — this host does not run Codex.
 
 ## Not the same as this repo's project skills
 
-`dotfiles/.agents/skills/` holds skills for working *in this repository*
-(`typst`, for example). They load in this workspace only and never reach `$HOME`.
-User-scope skills live in `~/.agents/skills`. Same directory name, different
-root, different lifecycle.
+`dotfiles/.agents/skills/` holds skills for working *in this repository*. They
+load in this workspace only and never reach `$HOME`. User-scope skills live in
+`~/.agents/skills`. Same directory name, different root, different lifecycle.
+
+No skill lives there today: `typst` was the one, and it is third-party
+(`lucifer1004/claude-skill-typst`), so it became a pin and now loads in every
+workspace. Keeping a copy here meant curating upstream's 40 files by hand — the
+fork the pin list exists to avoid.
 
 ## Troubleshooting
 

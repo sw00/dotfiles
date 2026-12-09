@@ -354,10 +354,23 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 
 - [ ] `skills-sync` has never run against a fresh `HOME`, so "a new machine can
       restore every skill" is still a design argument. Test it with a throwaway
-      HOME; it costs four network installs.
+      HOME; it costs seven network installs.
 - [ ] The pins are bare `owner/repo`, so they follow upstream's default branch
       and two hosts can hold different content. Resolve the current commit per
       source and write `owner/repo@<sha>` if that drift matters.
 - [ ] `pi-use` still carries 17 checks that no one has audited against
       PRINCIPLES.md rule 14; several look like value pins with no behavioural
       twin.
+- [ ] `setup-matt-pocock-skills` has never been run here, so the domain half of
+      `improve-codebase-architecture` is a no-op in this repo: it reads
+      `GLOSSARY.md` and `docs/adr/`, which that skill is what creates. Deciding
+      whether dotfiles wants a glossary/ADR pair at all comes first.
+- [ ] Upstream `paseo-advisor/SKILL.md:54` tells the model to load a skill "via
+      the Skill tool", which pi does not have. Same class as the `grill-me`
+      stub that started this; the fix is upstream's, so it waits on a version
+      bump rather than a local edit.
+- [ ] The pinned `typst` skill ships `agents/typst-verify.md` and
+      `agents/typst-package-qa.md`. pi loads project subagents from `.pi/agents`
+      and user ones from `~/.pi/agent/agents`, so both are inert — and
+      `typst-verify` pins `model: claude-sonnet-4-6`, which is in no configured
+      roster. Copying them out means choosing a real model for them.

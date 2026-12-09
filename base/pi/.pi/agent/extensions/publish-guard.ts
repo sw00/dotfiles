@@ -54,10 +54,15 @@ const GITLEAKS_ARGS = ["stdin", "--report-format", "json", "--report-path", "-",
 const SCAN_TIMEOUT_MS = 5000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // a publishable file bigger than this is refused, not truncated
 
-/** Canonical secret store; git-crypt filtered. Same path `creds` uses. */
-const SECRETS_FILE = resolve(homedir(), "dotfiles", "secrets", "env.fish");
+/** Canonical secret store; git-crypt filtered. Same path `creds` uses.
+ *  The default is THIS deployment's repo, the one literal the shared core may
+ *  name: `PI_SECRETS_FILE` is the seam every other deployment sets, so a copy
+ *  elsewhere reads its own store instead of a path that is not there. `check.sh`
+ *  allows this file and no other to hold such a literal. */
+export const secretsFile = (env: Record<string, string | undefined> = process.env): string =>
+    env.PI_SECRETS_FILE ?? resolve(homedir(), "dotfiles", "secrets", "env.fish");
 /** Display name for block reasons: the repo path, not the absolute one. */
-const SECRETS_LABEL = "secrets/env.fish";
+const SECRETS_LABEL = process.env.PI_SECRETS_FILE ?? "secrets/env.fish";
 
 /** The IO the wiring needs, overridable so the wiring itself is testable. */
 export interface GuardOptions {
@@ -69,7 +74,7 @@ export interface GuardOptions {
 }
 
 export const DEFAULT_GUARD_OPTIONS: GuardOptions = {
-  secretsPath: SECRETS_FILE,
+  secretsPath: secretsFile(),
   readSecretsFile: (path) => readFileSync(path, "utf-8"),
   gitleaksBin: "gitleaks",
   scanTimeoutMs: SCAN_TIMEOUT_MS,
