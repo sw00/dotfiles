@@ -581,6 +581,7 @@ export function publishTargets(cmd: string): PublishTargets | null {
   const files: string[] = [];
   const sources: string[] = [];
   const candidates: string[] = [];
+  const unresolved: string[] = [];
   const addFile = (p: string | null, source: string) => {
     if (!p || p.length === 0 || files.includes(p)) return;
     // An explicit reference outranks an earlier heuristic candidate: it must be
@@ -623,6 +624,13 @@ export function publishTargets(cmd: string): PublishTargets | null {
       continue;
     }
     if (BODY_FILE_FLAGS.has(name)) {
+      // `--body-file -` / `--input -` is the CLI's stdin spelling: there is no
+      // file to read, so block on the stdin label instead of trying to read
+      // a file named `-` and reporting that it could not be read.
+      if (value === "-") {
+        unresolved.push("stdin");
+        continue;
+      }
       addFile(value ? (stripAt(value) ?? value) : null, name);
       continue;
     }
@@ -650,7 +658,9 @@ export function publishTargets(cmd: string): PublishTargets | null {
 
   // The verb's own positionals (`gh gist create <file…>`, `gh release upload
   // <tag> <file…>`): no flag names these paths, so nothing above sees them.
-  const unresolved = [...subst.unresolved];
+  // Ahead of the flag and positional shapes collected above, so the shape the
+  // guard names first is the one it named before this branch existed.
+  unresolved.unshift(...subst.unresolved);
   const positional = publishKey === null ? undefined : FILE_POSITIONALS[publishKey];
   if (positional && publishVerbIndex >= 0) {
     let named = 0;

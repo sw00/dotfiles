@@ -47,8 +47,14 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   nothing prevents it. Two options, decide once: symlink `~/.pig/agent` →
   `~/.pi/agent` (mechanical, at the cost of the spec's "never merge" line) or keep
   the conf.d export and accept the gap (current state).
-- [ ] `--body-file -` (gh stdin) blocks with a misleading "could not be read"
-  reason; give stdin its own label in `lib/publish-targets.ts`.
+- [ ] **One "flag eats the next token" rule, three copies** in
+  `base/pi/.pi/agent/extensions/lib/publish-targets.ts`: the tokenizer
+  (`VALUE_FLAGS`, ~L284), `resolveCli` (`GLOBAL_VALUE_FLAGS`, ~L738) and the
+  argument walk (`takesNext`, ~L666, a union of four flag sets). They already
+  disagree; today that only over-scans, so it is a maintenance seam, not a live
+  hole. Merge into one `takesValue(flag, publishKey)` helper — roughly 10 lines
+  lighter. Trigger: the next time a value-taking flag is added, or a publish
+  shape is missed.
 
 ## Open — pi-bolt is the default `pi` binary (landed on mbpm3 2026-11-05)
 

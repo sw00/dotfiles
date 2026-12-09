@@ -255,6 +255,11 @@ test("a flag's VALUE is never a file, and gh's file flag splits even with spaces
   // …and a value that starts with `-` is not an attached short flag.
   assert.deepEqual(publishTargets("gh issue comment 1 --body '-Fixed'")?.files, []);
   assert.deepEqual(publishTargets("gh issue comment 1 --body '-Fixed'")?.unresolved, []);
+  // …except the stdin spelling: `--body-file -` names no file, so it blocks on
+  // the stdin label instead of on a failed read of a file called `-`.
+  assert.deepEqual(publishTargets("gh pr create --body-file -")?.files, []);
+  assert.deepEqual(publishTargets("gh pr create --body-file -")?.unresolved, ["stdin"]);
+  assert.deepEqual(publishTargets("gh api repos/o/r/pulls -X POST --input -")?.unresolved, ["stdin"]);
   // `gist edit -a` ADDS a file: its content is published, so it must be read.
   assert.deepEqual(publishTargets("gh gist edit ID -a dump.txt")?.files, ["dump.txt"]);
   assert.deepEqual(publishTargets("gh gist edit ID --add=dump.txt")?.files, ["dump.txt"]);
