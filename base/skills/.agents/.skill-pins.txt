@@ -16,3 +16,6 @@ archify	archify.si
 improve-codebase-architecture	mattpocock/skills
 codebase-design	mattpocock/skills
 grill-me	mattpocock/skills
+grilling	mattpocock/skills
+domain-modeling	mattpocock/skills
+typst	lucifer1004/claude-skill-typst
