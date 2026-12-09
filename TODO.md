@@ -218,15 +218,10 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   they drift). (9) GOTCHAS/TODO knock-offs, `reviewer`, signed commit. Network
   stays allow-by-default and local audit is a second plaintext store until decided.
 
-- [ ] **Bridge notice claims are stale for 0.13.0 (2026-11-21).** `base/pi/README.md`
-  now frames `provider.plan` + `askClaude.enabled` as a legacy guard, but
-  `check.sh:2028-2032` (comment and assertion name) and `docs/GOTCHAS.md:91` still
-  say the bridge writes `startupNoticeShown` in the present tense. Installed
-  `pi-claude-bridge` 0.13.0 has no such write path; `src/config.ts` only reads the
-  config. Reword those three sites together when next touching them; the assertion
-  itself (both keys present) stays. Separately, pi-web-access's `/curator` calls
-  `saveConfig({ workflow })`, which writes through the stowed `web-search.json`
-  with no `check.sh` guard — same write-back class, worth a pin.
+- [ ] **pi-web-access's `/curator` writes through the stowed `web-search.json` (2026-11-21).**
+  It calls `saveConfig({ workflow })`, so a `/curator` toggle dirties the repo and no
+  `check.sh` guard covers it — same write-back class the bridge's `*Shown` flag had;
+  worth a pin.
 
 - [ ] **Paseo agent credentials: one residual (2026-11-21).** Decided: the `pi` and
   `claude` providers launch through `~/bin/paseo-agent-env`. Its scope is the agent's
@@ -246,7 +241,12 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   next actually wanted: either leave it (intent stays authoritative across hosts) or
   widen the live-wins branch to `extensions` — which would then NOT propagate a new
   disable to hosts whose live file already declares the key, i.e. it trades one silent
-  behaviour for the other. No code change until that call is made.
+  behaviour for the other. No code change until that call is made. Related, and now
+  decided: the template's four non-safety `packages` carry NO version pins, because
+  live wins and a template pin cannot replace an entry the live file declares (it
+  read `pi-claude-bridge@0.13.0` while 0.13.2 was installed). A fresh host still
+  installs from the template, so `npm:cc-safety-net@2.8.1` and the ponytail `git:`
+  40-hex ref stay pinned — `check.sh` asserts both. GOTCHAS §pi says why.
 
 - [ ] **`git-prune-merged` is not wired into anything (2026-10-23).** It exists, is
   tested (dry-run default; `--apply` deletes merged locals; never gates on `[gone]`),

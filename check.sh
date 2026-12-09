@@ -16,7 +16,7 @@
 # still runs in both modes. A deferred check never prints ✓ and is never counted as
 # passed; only a CHECK_FULL/CI run's pass count means anything.
 #
-# Measured on mbpm3 (2026-12): 561 checks in the fast tier, 57 deferred to full.
+# Measured on mbpm3 (2026-12): 561 checks in the fast tier, 55 deferred to full.
 # The 2026-11 timings (~48s full, ~8s fast) still describe the same work. Do not
 # trust a number you have not measured — run it in the foreground, or poll for
 # "── Results".
@@ -330,7 +330,8 @@ check_has "claude: cloud/Remote-Control session URL omitted" \
 check_has "bootstrap: base stow list includes claude" \
     'stow_dir.*DOTFILES/base.*claude' "$DOTFILES/bootstrap.sh"
 # A runtime notice flag is per-machine state, not config: the dotfile sets
-# provider.plan so the bridge's first-run notice never fires, and
+# provider.plan, which suppressed the first-run notice that bridge releases before
+# 0.13.0 wrote, and
 # askClaudeDeprecationShown is written when the extension shows a deprecation notice
 # (one was committed this way on 2026-10-21 and reverted). Committing either makes the
 # next host inherit "already seen" for a notice it never saw, and tests nothing — the
@@ -513,21 +514,14 @@ fi
 # asserts the machine is clean. Machine-only: CI has no stowed $HOME.
 section "Dangling stow links"
 
-if [[ -n "${CI:-}" ]]; then
-    _skip "no dangling symlinks into the repo" "CI environment"
-else
-    _dangling=0
-    # <root>:<depth> — depth 0 is recursive. ~/.pi and ~/.agents are stow targets
-    # too: deleting a file from base/pi or base/skills strands its link there
-    # (stow --restow keeps it), which is what the wrap-up skill-to-prompt move did.
-    # ~/.pi is walked at depth 1 plus its four stowed agent subdirs because
-    # install/, sessions/ and cache/ are runtime state and a recursive find over
-    # them takes minutes.
-    for _entry in "$HOME/.config:0" "$HOME/bin:0" "$HOME/.local/bin:0" "$HOME/.ssh:0" \
-                  "$HOME/.agents:0" "$HOME/.hypa-pi:0" \
-                  "$HOME/.pi/agent/skills:0" "$HOME/.pi/agent/prompts:0" \
-                  "$HOME/.pi/agent/agents:0" "$HOME/.pi/agent/extensions:0" \
-                  "$HOME/.pi:1" "$HOME/.pi/agent:1"; do
+# <repo> <root[:depth]>… — print "<link>\t<target>" for each dangling symlink
+# under those roots whose target lands inside <repo>. A parameterised function so
+# the fixture below drives the SAME resolution over a throwaway tree.
+_dangling_links() {
+    local repo="$1" _entry _root _l _t _dir
+    local -a _find
+    shift
+    for _entry in "$@"; do
         _root="${_entry%:*}"
         [[ -d "$_root" ]] || continue
         if [[ "${_entry##*:}" == 1 ]]; then
@@ -540,19 +534,62 @@ else
             # discarded it silently matches nothing, i.e. a false negative).
             [[ -L "$_l" && ! -e "$_l" ]] || continue
             _t="$(readlink "$_l")" || continue
-            _dir="$(cd "$(dirname "$_l")" 2>/dev/null && cd "$(dirname "$_t")" 2>/dev/null && pwd)" || continue
-            if [[ "$_dir" == "$DOTFILES"/* ]]; then
-                _dangling=$((_dangling + 1))
-                printf '      %s -> %s\n' "${_l#"$HOME"/}" "$_t"
-            fi
+            # Resolve the target LEXICALLY against the link's real directory.
+            # Following it with `cd` failed whenever the target's directory was
+            # gone too — which is the usual shape after a package move (nothing
+            # keeps an empty dir alive), so such a link read as "not our link".
+            _dir="$(cd "$(dirname "$_l")" 2>/dev/null && pwd)" || continue
+            _dir="$(python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' \
+                "$_dir" "$_t")" || continue
+            [[ "$_dir" == "$repo"/* ]] && printf '%s\t%s\n' "$_l" "$_t"
         done < <("${_find[@]}" 2>/dev/null)
     done
+}
+
+if [[ -n "${CI:-}" ]]; then
+    _skip "no dangling symlinks into the repo" "CI environment"
+else
+    _dangling=0
+    # <root>:<depth> — depth 0 is recursive. ~/.pi and ~/.agents are stow targets
+    # too: deleting a file from base/pi or base/skills strands its link there
+    # (stow --restow keeps it), which is what the wrap-up skill-to-prompt move did.
+    # ~/.pi is walked at depth 1 plus its four stowed agent subdirs because
+    # install/, sessions/ and cache/ are runtime state and a recursive find over
+    # them takes minutes.
+    while IFS=$'\t' read -r _l _t; do
+        [[ -n "$_l" ]] || continue
+        _dangling=$((_dangling + 1))
+        printf '      %s -> %s\n' "${_l#"$HOME"/}" "$_t"
+    done < <(_dangling_links "$DOTFILES" "$HOME/.config:0" "$HOME/bin:0" "$HOME/.local/bin:0" \
+                 "$HOME/.ssh:0" "$HOME/.agents:0" "$HOME/.hypa-pi:0" \
+                 "$HOME/.pi/agent/skills:0" "$HOME/.pi/agent/prompts:0" \
+                 "$HOME/.pi/agent/agents:0" "$HOME/.pi/agent/extensions:0" \
+                 "$HOME/.pi:1" "$HOME/.pi/agent:1")
     if [[ $_dangling -eq 0 ]]; then
         _ok "no dangling symlinks into the repo"
     else
         _fail "no dangling symlinks into the repo ($_dangling found — bootstrap prunes these)"
     fi
 fi
+
+# The scan is only as good as that resolution step, and the case it exists for is
+# exactly the one `cd`-ing into the target skips: a moved package leaves no target
+# directory behind, so resolution fails before anything is compared and the link
+# goes unreported. Throwaway tree, plus a dangling link OUTSIDE the repo that must
+# not count — a blind spot and an over-eager rewrite are both red.
+_dl_tmp="$(mktemp -d)"
+mkdir -p "$_dl_tmp/home/.pi/agent/extensions/modes" "$_dl_tmp/repo/base"
+# Relative target, the shape stow itself writes.
+ln -s "../../../../../repo/base/pi/.pi/agent/extensions/modes/index.ts" \
+    "$_dl_tmp/home/.pi/agent/extensions/modes/index.ts"
+ln -s "$_dl_tmp/outside/still-gone.ts" "$_dl_tmp/home/.pi/agent/extensions/outside.ts"
+export -f _dangling_links
+check "dangling stow links: a link counts when its target directory is gone (and only inside the repo)" \
+    bash -c 'out=$(_dangling_links "$2" "$1/.pi/agent/extensions:0")
+             [ -n "$out" ] && [ "$(printf "%s\n" "$out" | grep -c .)" = 1 ] &&
+                 grep -q "extensions/modes/index.ts" <<<"$out"' \
+    _ "$_dl_tmp/home" "$_dl_tmp/repo"
+rm -rf "$_dl_tmp"
 
 # 5. FISH CONFIG
 # =============================================================================
@@ -1862,15 +1899,6 @@ else
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
 fi
 
-        # The tool list is pi's: DEFAULT_TOOL_NAMES is read/bash/edit/write, and the
-        # modifier form adjusts that inherited set instead of replacing it, so this
-        # survives a change to DEFAULT_TOOL_NAMES either way. This replaces the
-        # deleted no-powershell extension: with powershell never active, the
-        # system-prompt builder cannot emit its "Use PowerShell for file
-        # operations..." guideline on macOS/Linux/WSL.
-        check_has "pi settings: powershell stays out of the default tool set" \
-            '\-powershell' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
-
 # A root-level *.test.ts would be auto-loaded as an extension; suites live in lib/.
 check "pi: extension tests live in lib/ (never auto-loaded as an extension)" \
     bash -c "! ls '$DOTFILES/base/pi/.pi/agent/extensions'/*.test.ts >/dev/null 2>&1"
@@ -2094,11 +2122,11 @@ if bad:
     sys.exit(1)
 \""
 
-# pi-claude-bridge records `startupNoticeShown` in claude-bridge.json the first
-# time it shows its settings notice — writing through the stowed symlink and
-# dirtying this repo. Declaring plan + askClaude.enabled up front means the
-# notice never fires. Guard both keys, not either.
-check "pi: claude-bridge.json suppresses the first-run notice write-back" \
+# Bridge releases BEFORE 0.13.0 wrote `startupNoticeShown` into claude-bridge.json
+# the first time they showed their settings notice — through the stowed symlink,
+# dirtying this repo; 0.13.0 only reads the config (TODO.md). plan + askClaude.enabled
+# stay declared as the legacy guard those releases needed. Guard both keys, not either.
+check "pi: claude-bridge.json carries the legacy notice-suppression keys" \
     bash -c "grep -qE '\"plan\"' '$DOTFILES/base/pi/.pi/agent/claude-bridge.json' && \
              grep -qE '\"enabled\"' '$DOTFILES/base/pi/.pi/agent/claude-bridge.json'"
 
@@ -2534,27 +2562,21 @@ pkgs = json.load(open(sys.argv[1])).get("packages") or []
 hits = [p for p in pkgs if p.startswith("npm:cc-safety-net")]
 sys.exit(0 if len(hits) == 1 and re.fullmatch(r"npm:cc-safety-net@[0-9]+\.[0-9]+\.[0-9]+", hits[0]) else 1)
 ' "$_PI_SETTINGS_TEMPLATE"
-# The same reasoning now covers EVERY package: a floating `npm:` entry, or a `git:`
-# source with no ref, moves code (and, for ponytail, prompt text) into every
-# session with no reviewable diff. The pin is the review gate; the version bump is
-# the commit.
-check "pi settings: every package is pinned (semver, or a 40-hex git ref)" \
+# Every OTHER package is deliberately unpinned, and the "all pinned" assertion that
+# used to sit here is gone: it read as a review gate that gated nothing. `packages`
+# is live-wins in `pi-settings-apply`, so a template pin cannot replace an entry the
+# live file already declares and drifted unnoticed (the template said
+# `pi-claude-bridge@0.13.0` while 0.13.2 was installed); the live entries are what
+# `pi update --extensions` moves, and that is the deliberate update path. A FRESH
+# host still installs from the template, which is why the safety pin ABOVE and the
+# git ref below stay: cc-safety-net must not move without a reviewable diff, and
+# check.sh matches that pin against the installed copy.
+check "pi settings: the ponytail git source is pinned to a full 40-hex ref" \
     python3 -c '
 import json, re, sys
-pkgs = json.load(open(sys.argv[1])).get("packages") or []
-bad = []
-for p in pkgs:
-    if p.startswith("npm:"):
-        if not re.fullmatch(r"npm:(@[^/]+/)?[^@]+@[0-9]+\.[0-9]+\.[0-9]+", p):
-            bad.append(p)
-    elif p.startswith("git:"):
-        if not re.search(r"@[0-9a-f]{40}$", p):
-            bad.append(p)
-    else:
-        bad.append(p)
-if bad:
-    sys.stderr.write("unpinned package(s): " + ", ".join(bad) + chr(10))
-    sys.exit(1)
+hits = [p for p in (json.load(open(sys.argv[1])).get("packages") or [])
+        if p.startswith("git:") and "ponytail" in p]
+sys.exit(0 if len(hits) == 1 and re.search(r"@[0-9a-f]{40}$", hits[0]) else 1)
 ' "$_PI_SETTINGS_TEMPLATE"
 # User-scope agent skills have three legitimate owners and check.sh must see one
 # of them. Pinned: the skill is third-party, so the repo records its SOURCE in

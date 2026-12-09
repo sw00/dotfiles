@@ -73,8 +73,9 @@ are judging different strings. The pi docs (`extensions.md`) describe a
 sequential preflight whose block return stops the call; they do not promise an
 order or a first-wins rule, so the only safe assumption is that every layer is
 independently sound. The tree has no per-turn tool prune (the `no-powershell`
-extension was deleted 2026-12; the tool list is pi's `defaultTools`, where
-`-powershell` is a modifier). A cross-layer rule still belongs here rather than in a
+extension was deleted 2026-12, and so was the `defaultTools: ["-powershell"]`
+modifier that replaced it — pi's own default list is read/bash/edit/write, so
+powershell is never active to prune). A cross-layer rule still belongs here rather than in a
 comment inside one file.
 
 What L3 matches is the command string **plus the bodies of the shell scripts that
