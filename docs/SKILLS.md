@@ -33,7 +33,7 @@ the pin list.
 Both become a `/` command, so what decides is what the text needs. A **prompt
 template** (`base/pi/.pi/agent/prompts/`, expanded to `/name` before it reaches
 the agent) fits a command you invoke by name, that reads no other files:
-`wrap-up`, `second-opinion`. A **skill** fits text the model must route to on its
+`wrap-up`, `status`, `second-opinion`. A **skill** fits text the model must route to on its
 own — `description` sits in the prompt, the body loads on demand — or text that
 cites reference files: `archify`'s manuals, `codebase-design`'s two companions.
 Pinned skills stay in upstream's shape; we do not rewrite them to fit our layout.

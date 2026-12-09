@@ -96,8 +96,10 @@ in the same change, and say which in the commit.
 
 12. **Always-on text is budgeted.** `APPEND_SYSTEM.md` 500 words, global
     `AGENTS.md` 236, this repo's `AGENTS.md` 1251. A bump names the incident
-    that justified it, in the commit message. A prompt edit owes a `pi-smoke`
-    A/B, read as per-run distributions, never means.
+    that justified it, in the commit message. An always-on prompt edit owes a
+    `pi-smoke` A/B, read as per-run distributions, never means. A user-invoked
+    template (`/status`, `/wrap-up`) is read when typed, so it owes the budget
+    nothing and the A/B nothing — it is not in any prompt until invoked.
 
 13. **Close the loop before committing.** Reviewer on multi-file behaviour
     diffs. Re-read every doc that states the fact you changed, last. Then the
