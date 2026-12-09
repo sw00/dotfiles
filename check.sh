@@ -2290,9 +2290,16 @@ fi
 # and regrew to 817 words through incident-driven additions: omission without a
 # budget is a phase, not a policy. Any future bump must name the incident behind
 # it (see .pi/plans/prompt-slimming.md — host-local, never committed).
+# 2026-12 (ponytail): while ponytail mode is active its pi-extension injects its own
+# SKILL.md body every session (hooks/ponytail-instructions.js), so the smallest-diff,
+# scope-before-writing and one-small-test rules cost bytes twice. That paragraph went;
+# the rest was prose compression apart from the routine-fix guard and the review
+# follow-through, which the reviewer put back. 498 -> 337. The agent roster and both
+# skills stayed ("roster is load-bearing", .pi/plans/retire-agent-contexts.md), so the
+# delegation section and the make-it-so line stayed too. 500 -> 340.
 _append_words=$(wc -w < "$DOTFILES/base/pi/.pi/agent/APPEND_SYSTEM.md" | tr -d ' ')
-check "pi: APPEND_SYSTEM.md within its word budget ($_append_words/500)" \
-    test "$_append_words" -le 500
+check "pi: APPEND_SYSTEM.md within its word budget ($_append_words/340)" \
+    test "$_append_words" -le 340
 # The other two always-on layers had NO budget, and that is where the growth went: the
 # 2026-10-09 slim took APPEND to 498 while the repo AGENTS grew 763 -> 1,168, leaving
 # the always-on total 63 words HIGHER than before the exercise. Per-layer budgets, not

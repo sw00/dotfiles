@@ -94,7 +94,7 @@ in the same change, and say which in the commit.
     fits — and never point a committed file at `.pi/plans/`, which exists on one
     host.
 
-12. **Always-on text is budgeted.** `APPEND_SYSTEM.md` 500 words, global
+12. **Always-on text is budgeted.** `APPEND_SYSTEM.md` 340 words, global
     `AGENTS.md` 236, this repo's `AGENTS.md` 1251. A bump names the incident
     that justified it, in the commit message. An always-on prompt edit owes a
     `pi-smoke` A/B, read as per-run distributions, never means. A user-invoked

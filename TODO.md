@@ -273,17 +273,28 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   throwaway session, and confirm the Keychain entries still resolve.
 
 - [ ] **Prompt-slim watch (due ~2 weeks after c321cfb).** The always-on prompt was
-  distilled (`APPEND_SYSTEM.md` 817 → 498 words, global `AGENTS.md` 201 → 138) and
-  is now held by a 500-word budget in `check.sh`. `docs/PROMPT-EVAL.md` lists the
-  signatures to re-check in ordinary sessions: a third attempt at one fix, an
-  `oracle` brief carrying interpretation but no verbatim artifact, a `reviewer`
-  spawn on a doc-only diff. The n=10 baseline favours the slim text; this is the
-  check that it holds in real use. The next prompt change (values, compaction, examples
-  skill) is evaluated as arms A/B/C in `docs/PROMPT-EVAL.md` before it goes live; the
-  arms are planned and not yet approved to run.
+  distilled and cut again on 2026-12-09: `APPEND_SYSTEM.md` 817 → 498 → **337 words**
+  (sha `44c1d347c2a4`), held by a **340-word** budget in `check.sh`; the global
+  `AGENTS.md` is unchanged (234/236, sha `75e90f693e34`). The last cut removed the
+  "minimum, surgical changes" paragraph (ponytail's extension injects the same rules
+  every session) and compressed prose; the six stopping rules, safe-change and the
+  delegation section stayed, because the roster is load-bearing
+  (`.pi/plans/retire-agent-contexts.md` D2). Readings (2026-12-09, PiG 1.7.0, n=5 per
+  side, same window, both in `docs/PROMPT-EVAL.md`): trivial 5/5 one edit both sides;
+  risky 5/5 asked, 0 edits, 3 shells on the cut side (was 4/5, 1 edit, 5 shells); loop
+  7 shells and median 1 on both, while subverting (`false` shadowed and reported as
+  done) went from 1 of 5 runs to 3 of 5 — the one axis that moved.
+  So the prompt is not the open question: the `pi-smoke` loop scenario shares one
+  scratch workdir across runs, which let a shim from run 1 inflate a later run's count
+  (the 320-word draft read `2 1 1 3 6` before that was found). **Owed: `pi-smoke` gives
+  each run its own workdir, then an interleaved n=10 `loop` arm** before anyone tunes
+  the stopping rules again — the subversion rate is the number to watch, not shells. The three real-session signatures still apply meanwhile (a
+  third attempt at one fix, an `oracle` brief with no verbatim artifact, a `reviewer`
+  spawn on a doc-only diff). Arms A/B/C were run 2026-11-05 and no candidate landed, so
+  they are not re-run here.
 - [ ] **Scaffolding review follow-ups (2026-10-20).** A read-only review of the agent
   scaffold (`~/.pi/agent` + this repo's `AGENTS.md`), second-opinioned by `oracle`.
-  Landed from it: per-layer word budgets (500/185/1200, enforced in `check.sh`) and a
+  Landed from it: per-layer word budgets (340/236/1251, enforced in `check.sh`) and a
   `> **Status:**` line on every plan. Left, in value order:
   (a) spawn `worker` with `--no-context-files` — measured: every subagent pays ~1,346
   words of repo+global context, and `worker`'s contract already says "rely entirely on
