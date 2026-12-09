@@ -64,7 +64,7 @@ export const SECRET_ALLOWLIST = ["leak-patterns"] as const;
  * gate listens on. `read`/`grep`/`find`/`edit`/`write` are pi's built-ins,
  * `hypa_*` is pi-hypa's same-shaped replacements, and both are named for the
  * reason `SHELL_TOOLS` names both shells: a gate wired to one harness's names
- * only is bypassed by the other. Shell tools belong to the classifier, never
+ * only is bypassed by the other. Shell tools belong to L3, never
  * here (see the header).
  */
 export const FILE_PATH_TOOLS = [

@@ -1822,7 +1822,7 @@ check "pi: the L2 infra write gate stays removed (cc-safety-net owns the CLIs)" 
 _TS_PIN_PUBLISH_SCAN=33
 _TS_PIN_PUBLISH_GUARD=18
 # L2's file-tool half: the secret-path predicate and the tool list it gates.
-_TS_PIN_SECRET_PATHS=14
+_TS_PIN_SECRET_PATHS=15
 # Dispatch-only: the extension is driven by a fake `pi`, so no case sends a real push.
 _TS_PIN_SETTLE_NOTIFY=10
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
@@ -3883,6 +3883,12 @@ check "safety: L3 user config ships in base/cc-safety-net (tracked source, revie
 # `hypa_*` call a command, and it is what a non-pi adapter would read.
 check_has "safety: L3 declares the hypa shell tool (its promotion to a command)" \
     '"hypa_shell"' "$_CCSN_RULE"
+# Kubernetes has no official rulebook — the catalogue is terraform, aws, gcloud and
+# azure — so the destructive subset lives in a LOCAL book. Assert the source stays
+# declared: a `rule update` or a hand edit that drops it silently unguards kubectl,
+# which is how the deletion of L2's KUBECTL verb table went unnoticed the first time.
+check_has "safety: L3 declares the local kubectl rulebook (no official one exists)" \
+    '"kubectl"' "$_CCSN_RULE"
 check_not "safety: L3 pins its rulebooks (no floating #main/#master/#HEAD)" \
     '#\((main|master|HEAD)\)' "$_CCSN_RULE"
 check_not "safety: L3 project rules pin their rulebook too" \
@@ -3890,6 +3896,8 @@ check_not "safety: L3 project rules pin their rulebook too" \
 check "safety: every L3 rulebook ref is pinned to a 40-hex commit" \
     python3 -c "
 import json, re, sys
+# A bare name is a LOCAL source (kubectl, dotfiles-rules) and needs no pin; only a
+# remote `owner/repo#ref/name` does.
 bad = []
 for path in sys.argv[1:]:
     try:
@@ -3907,19 +3915,29 @@ sys.exit(1 if bad else 0)
 # Step 3's project rules (the L1 --no-verify bypass, forced pushes, forced adds) are
 # only useful if they are shown to block, and only trustworthy if they also show what
 # they let through — a rulebook of deny-everything passes half of this fixture.
-check "safety: the project rulebook carries fixtures for every rule (+ an allow case)" \
+check "safety: every rulebook that ships fixtures covers each rule (+ an allow case)" \
     python3 -c "
 import json, sys
-d = json.load(open(sys.argv[1]))
-rules = {r.get('name') for r in d.get('rules', [])}
-tests = d.get('tests', [])
-blocked = {t.get('rule') for t in tests if t.get('expect') == 'blocked'}
-allows = [t for t in tests if t.get('expect') == 'allowed']
-missing = rules - blocked
-if missing:
-    sys.stderr.write('no blocked fixture for: %s\n' % ', '.join(sorted(missing)))
-sys.exit(0 if rules and not missing and allows else 1)
-" "$_CCSN_BOOK"
+bad = []
+for path in sys.argv[1:]:
+    try:
+        d = json.load(open(path))
+    except Exception as exc:
+        bad.append('%s: %s' % (path, exc))
+        continue
+    rules = {r.get('name') for r in d.get('rules', [])}
+    tests = d.get('tests', [])
+    blocked = {t.get('rule') for t in tests if t.get('expect') == 'blocked'}
+    allows = [t for t in tests if t.get('expect') == 'allowed']
+    missing = rules - blocked
+    if missing:
+        bad.append('%s: no blocked fixture for %s' % (path, ', '.join(sorted(missing))))
+    if not rules or not allows:
+        bad.append('%s: needs at least one rule and one allowed fixture' % path)
+if bad:
+    sys.stderr.write('\n'.join(bad))
+sys.exit(1 if bad else 0)
+" "$_CCSN_BOOK" "$_CCSN_BASE/rules/kubectl/rulebook.json"
 
 # Host half of L3, skipped where the layer is not installed/stowed (CI, a fresh host).
 # The package is declared in the settings template, so a host that dropped it has L3

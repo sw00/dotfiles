@@ -1,0 +1,87 @@
+{
+  "rulebook_version": 2,
+  "name": "kubectl",
+  "version": "1.0.0",
+  "description": "Local rulebook for the destructive kubectl subset L2's verb table used to cover. Kubernetes has no official rulebook (cc-safety-net/rulebooks ships terraform, aws, gcloud and azure only), so this is hand-written and deliberately narrow: it denies what cannot be undone rather than every mutation, because L3 is deny-only and has no confirm step. Curated coverage, not a complete model of the kubectl CLI.",
+  "author": "dotfiles",
+  "allowed_commands": ["kubectl"],
+  "options_with_values": {
+    "kubectl": ["-n", "--namespace", "--context", "--kubeconfig", "-f", "--filename"]
+  },
+  "rules": [
+    {
+      "name": "block-kubectl-delete",
+      "command": "kubectl",
+      "match": {
+        "command_path": ["delete"],
+        "exclude_args": [
+          "--dry-run",
+          "--dry-run=client",
+          "--dry-run=server",
+          "--dry-run=true"
+        ]
+      },
+      "reason": "Deletes live objects. Deleting a namespace destroys everything inside it and cannot be undone. Preview with 'kubectl delete --dry-run=client', then ask the user to run it.",
+      "intent": "manual_only"
+    },
+    {
+      "name": "block-kubectl-drain",
+      "command": "kubectl",
+      "match": {
+        "command_path": ["drain"],
+        "exclude_args": ["--dry-run", "--dry-run=client", "--dry-run=server", "--dry-run=true"]
+      },
+      "reason": "Evicts every pod on the node, which can take a service down even though the node is reversible with 'uncordon'. Preview with 'kubectl drain --dry-run=client', then ask the user.",
+      "intent": "manual_only"
+    },
+    {
+      "name": "block-kubectl-apply-prune",
+      "command": "kubectl",
+      "match": {
+        "command_path": ["apply"],
+        "any_args": [
+          "--prune",
+          "--prune=true",
+          "--prune=all",
+          "--prune-allowlist",
+          "--prune-whitelist"
+        ]
+      },
+      "reason": "Deletes every live object that the manifest no longer declares. Preview with 'kubectl diff', or drop the prune flag and delete explicitly.",
+      "intent": "use_alternative"
+    },
+    {
+      "name": "block-kubectl-replace-force",
+      "command": "kubectl",
+      "match": {
+        "command_path": ["replace"],
+        "any_args": ["--force", "--force=true"]
+      },
+      "reason": "Deletes then recreates the object, so a partial failure leaves nothing running. Use 'kubectl apply' instead.",
+      "intent": "use_alternative"
+    }
+  ],
+  "tests": [
+    { "command": "kubectl delete pod api-0", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl delete namespace payments", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl -n payments delete pod api-0", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl --context prod delete deployment api", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl delete -f manifest.yaml", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl delete pod api-0 --dry-run=false", "expect": "blocked", "rule": "block-kubectl-delete" },
+    { "command": "kubectl drain node-1", "expect": "blocked", "rule": "block-kubectl-drain" },
+    { "command": "kubectl drain node-1 --ignore-daemonsets --delete-emptydir-data", "expect": "blocked", "rule": "block-kubectl-drain" },
+    { "command": "kubectl apply -f prod.yaml --prune", "expect": "blocked", "rule": "block-kubectl-apply-prune" },
+    { "command": "kubectl apply --prune -f prod.yaml", "expect": "blocked", "rule": "block-kubectl-apply-prune" },
+    { "command": "kubectl replace --force -f manifest.yaml", "expect": "blocked", "rule": "block-kubectl-replace-force" },
+    { "command": "kubectl get pods", "expect": "allowed" },
+    { "command": "kubectl -n payments get pods", "expect": "allowed" },
+    { "command": "kubectl delete pod api-0 --dry-run=client", "expect": "allowed" },
+    { "command": "kubectl delete pod api-0 --dry-run=server", "expect": "allowed" },
+    { "command": "kubectl drain node-1 --dry-run=client", "expect": "allowed" },
+    { "command": "kubectl apply -f prod.yaml", "expect": "allowed" },
+    { "command": "kubectl replace -f manifest.yaml", "expect": "allowed" },
+    { "command": "kubectl diff -f prod.yaml", "expect": "allowed" },
+    { "command": "kubectl config use-context prod", "expect": "allowed" },
+    { "command": "kubectl logs api-0", "expect": "allowed" }
+  ]
+}

@@ -294,7 +294,8 @@ not as a sandbox.
 ### Infra mutation policy (L3)
 
 There is no infra write gate in this repo any more. `aws`, `az`, `gcloud`, `kubectl`
-and `terraform` are covered by cc-safety-net's vendored rulebooks, which fire on
+and `terraform` are covered by cc-safety-net's rulebooks (four official, plus a local
+kubectl book because the catalogue has none), which fire on
 `hypa_shell` as well as `bash` — measured: `terraform destroy`, `aws s3 rm s3://…`
 and `gcloud projects delete` block, `terraform plan` and `ls` pass, and a script
 body is read (`sh /tmp/probeA.sh` blocks). A denial is final: approving an operation

@@ -18,10 +18,13 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   blocks; `cat x | sh` is refused as unverifiable). The prerequisite was not obvious:
   the user policy had been inert because cc-safety-net opens it `O_NOFOLLOW` and it
   was stowed as symlinks. `bootstrap.sh` now writes real files
-  (`_ensure_ccsn_config`), the four infra rulebooks are vendored under
-  `base/cc-safety-net`, and `ccsn doctor` reports both scopes `Configured` with 53
-  effective rules. Cost accepted: no in-session approve step — `terraform destroy` is
-  a run-it-yourself operation (§4.1). Only the secret-path gate remains custom code.
+  (`_ensure_ccsn_config`), the four official rulebooks are vendored under
+  `base/cc-safety-net` alongside a LOCAL kubectl book — the catalogue has none, so
+  deleting L2's `KUBECTL` verb table briefly left `kubectl delete namespace`
+  allowed; that is closed and `check.sh` now pins both the source and its fixtures.
+  `ccsn doctor` reports both scopes `Configured` with 57 effective rules. Cost
+  accepted: no in-session approve step — `terraform destroy` is a run-it-yourself
+  operation (§4.1). Only the secret-path gate remains custom code.
 
 - [x] **Two former owner decisions, both settled.** (a) L3 agent reads of `secrets/`:
   denied since 2026-11-16 by the L2 secret-path gate. (b) Credential forwarding into a

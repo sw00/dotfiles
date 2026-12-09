@@ -148,3 +148,24 @@ test("a path that cannot be resolved to decide is a deny", () => {
   assert.equal(isSecretPath("/tmp/env.fish", ""), false);
   assert.equal(isSecretPath(join(REPO, "secrets", "env.fish"), ""), true);
 });
+
+// Now that L2's command gate is gone this wiring IS the layer, and a grep cannot see
+// it: check.sh proves the call is spelled right and that the predicate decides, but
+// nothing proved the handler is registered on `tool_call` or that its return value
+// reaches pi. A wrong event name or a dropped return disables the layer while every
+// other check still passes. So drive it the way pi does — register against a fake
+// `pi`, then call the handler it captured.
+test("the extension registers a tool_call handler that blocks a secrets/ read", async () => {
+  const { default: install } = await import("../optional/secret-path-guard.ts");
+  const handlers: Record<string, (event: unknown, ctx: unknown) => unknown> = {};
+  const fakePi = { on: (ev: string, fn: (event: unknown, ctx: unknown) => unknown) => { handlers[ev] = fn; } };
+  install(fakePi as never);
+
+  assert.deepEqual(Object.keys(handlers), ["tool_call"], "registers exactly one tool_call handler");
+  const handler = handlers.tool_call!;
+  const ctx = { cwd };
+
+  const blocked = await handler({ toolName: "hypa_read", input: { path: "secrets/env.fish" } }, ctx);
+  assert.ok(blocked && (blocked as { block?: unknown }).block === true, "a secrets/ read is blocked");
+  assert.equal(await handler({ toolName: "read", input: { path: "README.md" } }, ctx), undefined, "an ordinary read passes");
+});

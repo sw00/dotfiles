@@ -997,14 +997,24 @@ _ensure_ccsn_config() {
         log "replaced ~/.cc-safety-net (was a symlink into the repo)"
     fi
     mkdir -p "$dst"
+    # The same trap one level down: an older `stow cc-safety-net` without --no-folding
+    # leaves ~/.cc-safety-net/rules as a symlink into the repo, and `mkdir -p` succeeds
+    # through it, so the copies below would land in the tracked tree. Sweep every
+    # symlink in the tree first; logs/ and compile-cache/ are ccsn's own runtime state.
+    local link
+    while IFS= read -r -d '' link; do
+        rm -f "$link"
+        log "removed symlink under ~/.cc-safety-net: $link"
+    done < <(find "$dst" -type l -not -path '*/logs/*' -not -path '*/compile-cache/*' -print0 2>/dev/null)
     local rel
     while IFS= read -r -d '' rel; do
         rel="${rel#"$src"/}"
         mkdir -p "$dst/$(dirname "$rel")"
-        if [[ -L "$dst/$rel" ]] || ! cmp -s "$src/$rel" "$dst/$rel" 2>/dev/null; then
-            rm -f "$dst/$rel"
-            cp "$src/$rel" "$dst/$rel"
-            log "wrote ~/.cc-safety-net/$rel (cc-safety-net cannot read a symlink)"
+        if ! cmp -s "$src/$rel" "$dst/$rel" 2>/dev/null; then
+            # Swap; don't rm then cp. A failed copy then leaves the previous config in
+            # place instead of no config at all, which would take L3 dark.
+            cp "$src/$rel" "$dst/$rel.tmp" && mv -f "$dst/$rel.tmp" "$dst/$rel"
+            log "wrote ~/.cc-safety-net/$rel (restored from base/cc-safety-net)"
         fi
     done < <(find "$src" -type f -print0)
 }
