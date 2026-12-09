@@ -19,8 +19,7 @@
   },
   "extensions": [
     "-builtin:usage",
-    "extensions/optional/infra-safety.ts",
-    "extensions/optional/modes"
+    "extensions/optional/infra-safety.ts"
   ],
   "packages": [
     "npm:pi-claude-bridge@0.13.0",

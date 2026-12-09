@@ -2,7 +2,7 @@
 
 Minimal model roster for the [pi](https://pi.dev) coding agent: each model
 has a distinct role; escalation is driven by uncertainty, not failure counters.
-Three explicit modes shape each session. Stows to `~/.pi/`.
+A read-only posture is one flag (`pi-check`). Stows to `~/.pi/`.
 
 ## Harness roles
 
@@ -185,7 +185,7 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 | `opencode-go/hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle |
 | `opencode-go/hy4-flash` | Reviewer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh |
 | `opencode-go/gpt-5.6-luna` | Manual multimodal | Not in the curated cycle (30-day retention, unused so far); pick it explicitly for image input |
-| `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; also `/chat`'s model |
+| `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
 | `claude-bridge/claude-opus-5-5` | Exceptional manual escalation | Highest-quality premium control; Ctrl+P only |
 
 OpenRouter PAYG models remain manual-only and are not part of the curated
@@ -217,7 +217,7 @@ mise is transparent to the bridge.
   servers inside bridge turns.
 - `askClaude.enabled: false` — AskClaude is a separate, uninstalled package;
   `true` makes the bridge warn once per pi process. `allowFullMode: false` is the
-  backstop if AskClaude is installed; `/check` hides the tool (it can be given
+  backstop if AskClaude is installed; `pi-check` hides the tool (it can be given
   `mode: "full"`).
 
 Both `provider.plan` and `askClaude.enabled` stay declared as a legacy guard:
@@ -267,44 +267,41 @@ Worker (Pro)
 Subagents run in isolated pi subprocesses (`agent/extensions/subagent/` loads the
 example pi ships, from the active release — nothing to re-vendor on upgrade).
 
-## Modes
+## Read-only posture
 
-`agent/extensions/optional/modes/index.ts` — `/chat`, `/check`, `/change` (or Ctrl+Alt+M
-to cycle). It lives under `optional/` on purpose: pi discovers only
-`extensions/*.ts` and `extensions/*/index.ts`, so the modes are opt-in through the
-settings template, while a downstream appliance opts out by deleting one
-directory. These are the only slash commands; `/plan` and `/review` were removed
-as redundant (the escalation ladder handles oracle/reviewer autonomously in
-`/change` mode). Mode persists across session resume; a per-mode reminder is
-injected each turn and filtered when stale.
+There is no modes extension. pi's own flags cover it:
 
-| Mode | Tools | Model | Intent |
-|------|-------|-------|--------|
-| `change` (default) | full | worker | autonomous execution; ladder active |
-| `check` | read-only (edit/write/subagent off, domain mode tools hidden, bash allowlisted) | worker | pair-troubleshooting; **user** is the escalation target, no delegation |
-| `chat` | unrestricted | `claude-bridge/claude-sonnet-5-5` | conceptual altitude; no changes unless asked |
+| Intent | How |
+|--------|-----|
+| full execution (default) | run `pi` |
+| read-only | `pi-check` = `pi -xt edit,write,AskClaude,subagent,infra_mode` (`base/fish/.config/fish/functions/pi-check.fish`) |
+| conceptual / chat | Ctrl+P to `claude-bridge/claude-sonnet-5-5` |
 
-Toolset stays a function of the mode only: entering `check` removes just the names
-in `CHECK_HIDDEN_TOOLS` from whatever is active, and leaving it re-adds just those
-names, so a tool another extension pruned is never resurrected. The one asymmetry:
-a hide-listed tool that was already pruned before `/check` comes back on `/change`.
-In check mode, domain mode tools (e.g. `infra_mode`) are also removed since
-every guard is force-locked and cannot be opened from within check.
-Entering `/chat` switches to `claude-bridge/claude-sonnet-5-5` and restores the
-prior model on exit,
-unless the user manually switched during chat.
+`-xt` is a denylist over the inherited default set, so `read` and `bash` stay
+active — which the `<skills>` section requires. `AskClaude` is listed because it
+accepts `mode: "full"`; `infra_mode` because a guard is meant to stay locked.
+
+What the extension had and the flags do not: the mode was session-persistent
+(survived resume, cycled with Ctrl+Alt+M), it injected a per-turn `[CHECK MODE]`
+reminder, and entering it force-locked every registered infra guard. `pi-check`
+is per-invocation, injects nothing, and does not touch guard state — a guard
+stays locked only while you leave it locked. The `/check` shell allowlist (a
+213-line read-only command list) is gone too: `pi-check` removes the write tools
+and leaves command classification to the safety layers. Neither the flag nor the
+alias makes a shell command read-only, so treat `pi-check` as "no direct writes",
+not as a sandbox.
 
 ### infra-safety integration
 
 `infra-safety.ts` gates live-infra CLIs (aws/az/gcloud/kubectl/terraform) with
-its own independent locked/armed write-gate state, built on `lib/mutation-guard.ts`. The
-modes extension **tightens, never loosens**: `/check` forces every registered
-domain guard to locked; `/change` does *not* open the infra write gate — that
-still needs `/infra-arm` + confirmation (two-key safety). In `/check`,
-commands touching a guarded CLI are classified by the guard's own verb tables
+its own independent locked/armed write-gate state, built on `lib/mutation-guard.ts`.
+Nothing tightens it from outside any more (the modes extension is gone) and
+nothing loosens it: the gate opens only through `/infra-arm` or the `infra_mode`
+tool plus confirmation (two-key safety), and every session starts locked.
+Commands touching a guarded CLI are classified by the guard's own verb tables
 (single source of truth), so `aws … describe` runs while `terminate` is blocked.
 New domains: `import { createMutationGuard }` with your own verb tables and a
-distinct `domain` string; they auto-register into the modes integration.
+distinct `domain` string.
 
 Known false positive: the scanner (`findInvocations`) is quote-unaware, so CLI
 names inside a `git commit -m "…"` message are parsed as invocations and
@@ -425,7 +422,7 @@ bug in another tool). `prepareLoadout`'s `hiddenDeclarations` keeps them active
 and merely undeclared, which satisfies the gate at no token cost.
 
 Because commands arrive through `hypa_shell` rather than the native `bash` tool,
-the safety stack (`infra-safety.ts` and the `/check` mode shell gate) intercepts
+the safety stack (`infra-safety.ts`) intercepts
 `hypa_shell` directly and classifies the raw command. `SHELL_TOOLS` in
 `lib/shell-tools.ts` lists `bash` as well, so the hidden native shell stays
 gated if a model names it anyway. `check.sh` pins the mode, the guard file, and
@@ -453,8 +450,8 @@ regressions.
     └── extensions/
         ├── subagent/            delegation tool (loads pi's shipped example)
         ├── optional/            NOT auto-loaded; enabled by the settings template,
-        │   ├── modes/           /chat /check /change   stripped by the appliance
         │   └── infra-safety.ts  infra CLI mutation guard (wires infra-tables)
+        │                        (the appliance strips this whole directory)
         ├── loadout-guard.ts     hides builtin tool declarations the hypa twins own
         ├── publish-guard.ts      L4: scans a publish payload before it leaves
         ├── settle-notify.ts      desktop push when the agent settles
@@ -494,8 +491,8 @@ the transport for tests.
 
 ## Model selection
 
-Model selection is pi's, apart from the `modes` extension's chat mode. The picker
-offers `enabledModels` (pi-native — `settings.md`), and the curated set is
+Model selection is pi's. The picker offers `enabledModels` (pi-native —
+`settings.md`), and the curated set is
 `opencode-go/*` only. `check.sh` asserts that, because the point of the curation
 is that subscription quota exhaustion stays visible instead of silently
 converting Go usage into metered pay-as-you-go spend.
@@ -509,8 +506,8 @@ rediscovered as a bug:
   request 403s until a human acts. The intended fix is at the gateway (magpie,
   `TODO.md`), not in pi.
 - Nothing re-probes the primary on `session_start`, so nothing undoes a model a
-  session pinned — except `modes`, which re-pins its chat model whenever a
-  session starts in chat mode.
+  session pinned. The chat model is a manual pick (Ctrl+P), not a mode that
+  re-pins itself on resume.
 - A model outside `enabledModels` is no longer offered by the picker. Adding one
   there is the lever, and `check.sh` will object until its curation assertion
   says otherwise.

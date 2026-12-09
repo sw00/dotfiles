@@ -70,7 +70,7 @@ export interface MutationGuardHandle {
   setMode: (mode: "locked" | "armed") => void;
 }
 
-/** Registry entry exposed to other extensions (e.g. the modes extension). */
+/** Registry entry exposed to other extensions (infra-safety registers through it). */
 export interface GuardRegistration {
   domain: string;
   cliNames: ReadonlySet<string>;

@@ -1799,10 +1799,10 @@ check "pi: removed extensions stay removed (model-switch, no-powershell, edit-gu
         "$DOTFILES/base/pi/.pi/agent/extensions/lib/edit-diagnostic.ts"
 
 # Regression guard for the guard layer itself. The unit tests verify that
-# infra-safety + /check mode correctly classify mutations vs. reads whichever
-# shell tool the session actually has: lib/mutation-guard.ts exports ONE
-# SHELL_TOOLS constant ("bash" + "hypa_shell") and both gates read it, so the
-# gate is neither hypa-only nor bash-only.
+# infra-safety correctly classifies mutations vs. reads whichever shell tool the
+# session actually has: lib/mutation-guard.ts exports ONE SHELL_TOOLS constant
+# ("bash" + "hypa_shell") and the gate reads it, so the gate is neither
+# hypa-only nor bash-only.
 #
 # A green `node --test` summary is not evidence: a suite whose cases all SKIP, or a
 # runner that counted nothing, still exits 0 while passing nothing. So the pass
@@ -1816,9 +1816,6 @@ _TS_PIN_PUBLISH_GUARD=18
 _TS_PIN_SECRET_PATHS=14
 # Dispatch-only: the extension is driven by a fake `pi`, so no case sends a real push.
 _TS_PIN_SETTLE_NOTIFY=10
-# /check's read-only allowlist: the decision logic lives in lib/ so it is drivable
-# without the harness (modes/index.ts imports typebox, which lib/ cannot resolve).
-_TS_PIN_CHECK_MODE=52
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -1846,13 +1843,8 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
         # counted: the pure-core suite passing is not evidence that the hook blocks.
         check "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
             _ts_suite_count publish-guard.test.ts "$_TS_PIN_PUBLISH_GUARD"
-        # /check is the mode that must not write. Its allowlist is decision logic
-        # (fd/uniq/yq/tree removed, git branch/remote/reflog list-only, no env-prefix
-        # strip, curl without -o), so a case per escape is what keeps it honest.
-        check "pi: check-mode allowlist suite passes $_TS_PIN_CHECK_MODE/$_TS_PIN_CHECK_MODE (count pinned)" \
-            _ts_suite_count check-mode.test.ts "$_TS_PIN_CHECK_MODE"
     else
-        _defer 5
+        _defer 4
     fi
 else
     _skip "pi: mutation-guard suite passes $_TS_PIN_MUTATION_GUARD/$_TS_PIN_MUTATION_GUARD (count pinned)" \
@@ -1862,8 +1854,6 @@ else
     # Same gap, same reason: without this line the wiring suite vanished silently
     # on every host whose node cannot strip types.
     _skip "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
-        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
-    _skip "pi: check-mode allowlist suite passes $_TS_PIN_CHECK_MODE/$_TS_PIN_CHECK_MODE (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
 fi
 
@@ -2107,31 +2097,24 @@ check "pi: claude-bridge.json suppresses the first-run notice write-back" \
     bash -c "grep -qE '\"plan\"' '$DOTFILES/base/pi/.pi/agent/claude-bridge.json' && \
              grep -qE '\"enabled\"' '$DOTFILES/base/pi/.pi/agent/claude-bridge.json'"
 
-# The /check tool gate is a denylist, so anything that can write indirectly
-# stays active unless named: AskClaude can be handed full mode, and subagent
-# can spawn the write-capable worker.
-check_has "pi: /check mode hides indirect write paths (AskClaude, subagent)" \
-    '"edit", "write", "AskClaude", "subagent"' "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts"
+# /chat, /check and /change were replaced by pi's own flags (--model, -xt) in
+# 2026-12. The extension reproduced the model selector and the tool denylist, and
+# its /check shell gate duplicated L2's predicate. The files must stay gone, and
+# the alias carries the read-only gate now: a denylist over the inherited set, so
+# read/bash survive (the <skills> section needs one of them active).
+check "pi: the modes extension stays removed (flags + pi-check alias replace it)" \
+    bash -c 'for f in "$@"; do [ -e "$f" ] && exit 1; done; exit 0' bash \
+        "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/check-mode.ts" \
+        "$DOTFILES/base/pi/.pi/agent/extensions/lib/check-mode.test.ts"
+check_has "fish: pi-check is the read-only posture (indirect writers + infra_mode hidden)" \
+    '\-xt edit,write,AskClaude,subagent,infra_mode' "$DOTFILES/base/fish/.config/fish/functions/pi-check.fish"
 
 # kimi left the roster (2 cycle entries) and /chat's model pin. One of the two
 # entries (`opencode-go/kimi-k2.6`) no longer existed, so every pi start warned
 # "No models match pattern". Tombstone both so they cannot creep back.
 check_not "pi settings: kimi removed from the cycle set" \
     'kimi' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
-
-# /chat must ride the bridge. pi's native OAuth direct route is third-party
-# repriced whenever the request carries pi's harness system prompt, which every
-# normal session does — a direct pin 400s on every chat turn.
-check_has "pi modes: /chat pins the bridge model" \
-    'provider: "claude-bridge", id: "claude-sonnet-5-5"' "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts"
-
-# ...and the negative: a second, direct pin added alongside the bridge one would
-# otherwise slip through the check above.
-check_not "pi modes: no direct anthropic model pin" \
-    'provider: "anthropic"' "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts"
-
-check_not "pi modes: /chat no longer pins a kimi model" \
-    'kimi' "$DOTFILES/base/pi/.pi/agent/extensions/optional/modes/index.ts"
 
 # The OpenRouter kimi twin existed to mirror the roster's kimi entry; with the
 # primary gone it was an orphan hanging off nothing.
@@ -2197,8 +2180,8 @@ if missing:
 # replace filter drops a builtin only when its hypa twin is in the SAME tool
 # list, so an agent asking for `bash` gets native bash. That is still gated —
 # SHELL_TOOLS in lib/mutation-guard.ts lists "bash" and "hypa_shell", and the
-# infra write-gate, the /check classifier and the publish guard all read that one
-# list — but the hypa twin is what the rest of the stack (paths, truncation) is
+# infra write-gate and the publish guard both read that one list — but the hypa
+# twin is what the rest of the stack (paths, truncation) is
 # written against, so the agent lists stay hypa-only. The web-access extension's
 # tools are the one exception, and only the research agent names them: without a
 # name in `tools:` the subagent process loads the extension and cannot call it.
@@ -2509,17 +2492,17 @@ check_not "pi settings: template declares no lastChangelogVersion (per-host stat
 # Parsed, NOT grepped: the string appearing anywhere would satisfy a text pin, and
 # what matters is that `extensions` holds EXACTLY this decision (an added entry is a
 # second disable the template did not intend).
-# The two load entries are the OPTIONAL axis. pi discovers only extensions/*.ts and
-# extensions/*/index.ts, so moving infra-safety + modes under extensions/optional/
-# made them opt-in: this list is how a laptop opts in, and the agentbox profile is
-# how an appliance opts out. Paths are agentDir-relative because pi resolves them
-# against ~/.pi/agent itself (and persists them in that form).
+# The load entry is the OPTIONAL axis. pi discovers only extensions/*.ts and
+# extensions/*/index.ts, so moving infra-safety under extensions/optional/ made it
+# opt-in: this list is how a laptop opts in, and the agentbox profile is how an
+# appliance opts out. Paths are agentDir-relative because pi resolves them against
+# ~/.pi/agent itself (and persists them in that form).
 check "pi settings: the template's extensions list is exactly [-builtin:usage + the optional axis]" \
-    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("extensions") == ["-builtin:usage", "extensions/optional/infra-safety.ts", "extensions/optional/modes"] else 1)' \
+    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("extensions") == ["-builtin:usage", "extensions/optional/infra-safety.ts"] else 1)' \
     "$_PI_SETTINGS_TEMPLATE"
 # ...and each of those load entries must resolve. pi drops a missing path with NO
-# diagnostic, so a typo or a second move would silently remove L2 and /check from
-# every host that applies this template. Stow puts base/pi/.pi/agent AT ~/.pi/agent,
+# diagnostic, so a typo or a second move would silently remove L2 from every host
+# that applies this template. Stow puts base/pi/.pi/agent AT ~/.pi/agent,
 # so this is a faithful model of pi's own resolution, and it runs in CI.
 check "pi settings: every extensions entry resolves inside the agent dir" \
     python3 -c 'import json,os,sys
@@ -3804,7 +3787,7 @@ check_has "safety: L2 declares SHELL_TOOLS once, in lib/shell-tools.ts" \
 check_has "safety: the gate re-exports the shared declaration" \
     'SHELL_TOOLS' "$_EXT/lib/mutation-guard.ts"
 _sh_only=$(grep -rlE 'isToolCallEventType\([[:space:]]*["'"'"']hypa_shell' \
-    "$_EXT"/*.ts "$_EXT"/optional/*.ts "$_EXT"/optional/modes/*.ts 2>/dev/null || true)
+    "$_EXT"/*.ts "$_EXT"/optional/*.ts 2>/dev/null || true)
 [[ -n "$_sh_only" ]] && printf '      %s\n' "$_sh_only"
 check "safety: L2 gates no tool name only (no hook hard-codes hypa_shell)" \
     test -z "$_sh_only"
