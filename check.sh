@@ -516,7 +516,7 @@ section "Dangling stow links"
 if [[ -n "${CI:-}" ]]; then
     _skip "no dangling symlinks into the repo" "CI environment"
 else
-    - _dangling=0
+    _dangling=0
     # <root>:<depth> — depth 0 is recursive. ~/.pi and ~/.agents are stow targets
     # too: deleting a file from base/pi or base/skills strands its link there
     # (stow --restow keeps it), which is what the wrap-up skill-to-prompt move did.
@@ -1811,7 +1811,7 @@ check "pi: removed extensions stay removed (model-switch, no-powershell, edit-gu
 # Re-pin a count only when the test file gained cases deliberately.
 _TS_PIN_MUTATION_GUARD=36
 _TS_PIN_PUBLISH_SCAN=33
-_TS_PIN_PUBLISH_GUARD=17
+_TS_PIN_PUBLISH_GUARD=18
 # L2's file-tool half: the secret-path predicate and the tool list it gates.
 _TS_PIN_SECRET_PATHS=14
 # Dispatch-only: the extension is driven by a fake `pi`, so no case sends a real push.
