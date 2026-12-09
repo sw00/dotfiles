@@ -452,7 +452,7 @@ prevent regressions.
         │                        (the appliance strips this whole directory)
         ├── loadout-guard.ts     hides builtin tool declarations the hypa twins own
         ├── publish-guard.ts      L4: scans a publish payload before it leaves
-        ├── settle-notify.ts      desktop push when the agent settles
+        ├── settle-notify.ts      tmux ! flag on a settled or blocked agent
         └── lib/
             └── secret-paths.*    the secrets/ predicate behind L2 (+ node --test)
 ```
@@ -475,14 +475,16 @@ allows that literal in that file and no other.
 
 ## settle-notify
 
-`agent/extensions/settle-notify.ts` — a desktop notification when the agent settles
-(`agent_settled`, skipped when the run was aborted) or blocks on a prompt
-(`ui_prompt_start`). Title is `repo/branch`; nothing is pushed for the pane you are
-looking at. macOS `osascript`, a zero-dep WinRT toast on WSL, `notify-send` otherwise.
-It also raises `@pi_waiting` on the pane's window for the tmux bar to render as `!`,
-cleared when the window is looked at or a new run starts.
-`PI_SETTLE_NOTIFY=0` mutes the push (the bar is unaffected); `SETTLE_NOTIFY_CMD` replaces
-the transport for tests.
+`agent/extensions/settle-notify.ts` — raises `@pi_waiting` on the pane's tmux window when
+the agent wants a human: `agent_settled` (skipped when the run was aborted) or a blocking
+prompt (`ui_prompt_start`). `agent_start` and the tmux config's own focus hooks clear it,
+so the window list reads as an inbox rather than a log. `tmux.conf` renders it as `!`.
+Outside tmux there is no window to mark and the handler does nothing.
+
+The desktop push it used to carry (macOS `osascript`, a zero-dep WinRT toast on WSL,
+`notify-send` otherwise) was retired in 2026-12: worktrunk's `🤖`/`💬` marker in `wt list`
+covers the cross-repo view, and a second mechanism for the same fact was not worth a
+transport, a mute switch and a base64 seam to keep correct.
 
 ## Model selection
 

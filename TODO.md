@@ -335,13 +335,18 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   Worktrees, cleanup and branch integration went to `wt` (`docs/WT.md`), so what remains
   workmux-only is prompt injection and a cross-repo dashboard. Revisit only if manual
   bookkeeping costs >10 min/week, or if >=3 parallel mutating agents per repo become
-  routine. **All three gaps the pwt→wt move accepted are now closed:**
-  (1) *no desktop push when an agent settles* — `base/pi/.pi/agent/extensions/settle-notify.ts`
-  notifies on `agent_settled` and on a blocking prompt (`PI_SETTLE_NOTIFY=0` mutes);
+  routine. **Two of the three gaps the pwt→wt move accepted are closed; the third was
+  reopened on purpose (2026-12):**
+  (1) *no desktop push when an agent settles* — **reopened.** `settle-notify.ts` used to
+  push on `agent_settled` and on a blocking prompt; that half was deleted, so a settle in
+  another window is visible only inside tmux (the `!` in item 3). The cross-repo substitute
+  is worktrunk's `🤖`/`💬` marker in `wt list` (`C-w`), which is where a push would have sent
+  you anyway; a second mechanism for one fact was not worth a per-platform transport, a
+  mute switch and a base64 seam to keep correct;
   (2) *no cross-repo view* — `C-w` runs `~/bin/wt-all`, which merges `wt list` across every
   repo under the source root and opens a window at the chosen worktree;
   (3) *no in-window "wants a human" flag* — the bar renders `@pi_waiting`, raised by the same
-  extension and cleared on focus or when work resumes.
+  extension on the same events and cleared on focus or when work resumes.
   What remains genuinely workmux-only is prompt injection. If revisited:
   `mise use -g github:raine/workmux` (prebuilt binary — no rust toolchain, no
   Brewfile/check.sh parity work), mbpm3 first, window mode, and it must displace

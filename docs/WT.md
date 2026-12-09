@@ -69,10 +69,11 @@ Agent state comes from worktrunk's pi extension (`wt config plugins pi install`,
 writes the host-local `~/.pi/agent/extensions/worktrunk.ts`): `🤖` while working, in
 `wt list`.
 
-The desktop push and the tmux bar flag are pi-native: `agent/extensions/settle-notify.ts`
-notifies when an agent settles or blocks, and raises `@pi_waiting` on that window so the
-window list shows `!` — cleared as soon as you look, so it reads as an inbox rather than a
-log. `PI_SETTLE_NOTIFY=0` mutes the push only; the bar is silent already.
+The tmux bar flag is pi-native: `agent/extensions/settle-notify.ts` raises `@pi_waiting`
+on that window when an agent settles or blocks, so the window list shows `!` — cleared as
+soon as you look, so it reads as an inbox rather than a log. It also used to push a desktop
+notification; that half was retired in 2026-12, because worktrunk's marker in `wt list`
+covers the cross-repo view.
 
 `C-w` is the cross-repo view: every worktree under `$WT_SRC` (`~/src` by default, the
 same name `repo-list` reads), one row each with its agent marker, a `git status`

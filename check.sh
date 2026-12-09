@@ -1860,8 +1860,8 @@ _TS_PIN_PUBLISH_SCAN=33
 _TS_PIN_PUBLISH_GUARD=18
 # L2's file-tool half: the secret-path predicate and the tool list it gates.
 _TS_PIN_SECRET_PATHS=15
-# Dispatch-only: the extension is driven by a fake `pi`, so no case sends a real push.
-_TS_PIN_SETTLE_NOTIFY=10
+# Dispatch-only: the extension is driven by a fake `pi`, so no case needs a tmux server.
+_TS_PIN_SETTLE_NOTIFY=6
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -1879,8 +1879,8 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
         # guard that stopped scanning or a suite that stopped running is visible.
         check "pi: publish-scan suite passes $_TS_PIN_PUBLISH_SCAN/$_TS_PIN_PUBLISH_SCAN (count pinned)" \
             _ts_suite_count publish-scan.test.ts "$_TS_PIN_PUBLISH_SCAN"
-        # Notification dispatch is driven through a FAKE pi object, so this suite proves
-        # the event choice, the suppression and the fail-safe without sending anything.
+        # The window flag is driven through a FAKE pi object, so this suite proves the
+        # event choice, the suppression and the fail-safe without touching a tmux server.
         check "pi: settle-notify suite passes $_TS_PIN_SETTLE_NOTIFY/$_TS_PIN_SETTLE_NOTIFY (count pinned)" \
             _ts_suite_count settle-notify.test.ts "$_TS_PIN_SETTLE_NOTIFY"
         # L4's WIRING (handler, scanner process, fail-closed branches) is separately
@@ -2976,10 +2976,10 @@ else
 fi
 
 # ── settle notify (pi extension) ─────────────────────────────────────────────
-# The one behaviour worth keeping from the retired workstream helper: a desktop push when
-# an agent wants a human. Three things are asserted because each fails SILENTLY — the
-# wrong event (agent_end fires mid-task, so the push would lie), a message spliced into
-# script text (breaks on the first quote), and a transport error reaching the session.
+# The one behaviour worth keeping from the retired workstream helper, and the only one
+# left: the tmux window flag. It is asserted because the wrong event fails SILENTLY —
+# agent_end fires mid-task, so the `!` would lie — and so does a tmux error reaching the
+# session. The desktop push half is tombstoned below, not merely absent.
 section "settle notify (pi extension)"
 
 _SN="$DOTFILES/base/pi/.pi/agent/extensions/settle-notify.ts"
@@ -2992,23 +2992,21 @@ check_has "settle-notify: skips an aborted run (Escape means the human is there)
     'event\.aborted' "$_SN"
 check_has "settle-notify: covers a blocking prompt too" \
     'pi\.on\("ui_prompt_start"' "$_SN"
-check_has "settle-notify: an explicit mute switch exists" 'PI_SETTLE_NOTIFY' "$_SN"
-check_has "settle-notify: has a transport seam, so the suite sends no real push" \
-    'SETTLE_NOTIFY_CMD' "$_SN"
-check_has "settle-notify: PowerShell text is base64, never script source" \
-    'FromBase64String' "$_SN"
+# The desktop push (osascript / WinRT toast / notify-send) and its mute and test seam were
+# retired 2026-12: worktrunk's marker in `wt list` covers that view. Tombstoned so a
+# second mechanism for one fact cannot creep back in.
+check_not "settle-notify: the desktop push stays retired (no transport, no mute)" \
+    'osascript|notify-send|powershell\.exe|PI_SETTLE_NOTIFY|SETTLE_NOTIFY_CMD' "$_SN"
 check_not "settle-notify: stays deployment-agnostic in the shared core" \
     'pwt|dotfiles' "$_SN"
 check_has "settle-notify: documented in the pi README" 'settle-notify' \
     "$DOTFILES/base/pi/README.md"
-# The second surface is the tmux bar, and it must stay pi's: the flag is raised on the same
-# events, cleared when a run starts, and only the PUSH honours the mute.
+# The remaining surface is the tmux bar, and it must stay pi's: the flag is raised on the
+# two "wants a human" events and cleared when a run starts.
 check_has "settle-notify: raises @pi_waiting for the bar" \
     'FLAG = "@pi_waiting"' "$_SN"
 check_has "settle-notify: clears it when a run starts (work resumed)" \
     'pi\.on\("agent_start"' "$_SN"
-check_has "settle-notify: the mute silences only the push, not the bar" \
-    'if \(MUTE\) return' "$_SN"
 check_has "tmux: the bar renders the waiting flag as ASCII !" \
     'window-status-format.*@pi_waiting.*!' "$_WT_TMUX"
 check_has "tmux: an ordinary window switch clears the flag" \

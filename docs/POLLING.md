@@ -51,7 +51,7 @@ Consequence: **never park a wait in a session running a high-reasoning or
 expensive model.** 18 of the 48 sub-300 s-gap glm-5.3 requests in the sample were
 explicit `sleep` calls of 300–595 s — the model was budgeting for a 10-minute
 cache lifetime that does not exist. Do the waiting on the cheap default model,
-or outside the session entirely (tmux pane + `settle-notify`).
+or outside the session entirely (tmux pane + the `@pi_waiting` window flag).
 
 ## What is not worth building
 
