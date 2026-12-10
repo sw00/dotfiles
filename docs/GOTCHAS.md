@@ -350,3 +350,14 @@ inside those bullets are NOT current; the surviving contracts are `docs/WT.md` a
   that state, so treat that half as inference rather than measurement. Rule: stage before
   trusting a green suite, or treat the hook as the gate and the suite as the regression
   check. Same family as the header's warning about worktree scans, opposite direction.
+- **`check.sh` run from a linked worktree reports four reds that are only the path.**
+  Measured 2026-12-09 from `~/.paseo/worktrees/<id>/<slug>`: 609 passed / 4 failed, and the
+  same commit ran 613 / 0 from `~/dotfiles` minutes later. `DOTFILES` is the script's own
+  directory, but every stowed link on this host resolves into the canonical clone, so three
+  live-path assertions cannot match a worktree's `$DOTFILES`: both
+  `git-crypt: … filter is the worktree shim` entries (the config stores the ABSOLUTE repo
+  path, §git-crypt trap 3), `pi-use: stowed live at ~/.local/bin/pi-use`, and `paseo: live
+  ~/.paseo/config.json is still the stow link`. Do NOT "fix" it by re-pointing `DOTFILES` at
+  the common dir: the file assertions must keep reading the worktree, or a branch's own edits
+  go untested. Either run the gate from the canonical clone before pushing, or read those
+  four by name and treat CI as the gate.
