@@ -416,6 +416,15 @@ launched the harness, and the launcher sets neither.
 The getter's stderr never reaches the harness (`command-failed` is all an agent sees),
 so diagnosing it means running `~/bin/web-search-key <NAME>` by hand.
 
+**Settled 2026-12-14 — provider keys stay in git-crypt; the org vault is not a
+candidate.** Bitwarden Secrets Manager was evaluated for personal provider keys and
+rejected: its projects are the deployment plane (they back ESO and the pipelines), so
+the principal, the lifecycle and the admin boundary are all the wrong ones for
+personal-shell material. If the keys ever leave git-crypt, the replacement is a
+personal store. Credentials retired out of `secrets/env.fish` are revoked rather than
+left live: `BWS_ACCESS_TOKEN`, the never-expiring ArgoCD `admin:apiKey`, and the
+MCP servers' (Grafana, Linear) tokens, all confirmed rotated 2026-12-14.
+
 ## 6. Harness, no lock-in, rollback
 
 PiG (`MichaelKinsy/PiG`) is the intended default `pi`, set with `pi-use pig`.

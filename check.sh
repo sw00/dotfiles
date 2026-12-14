@@ -1992,6 +1992,26 @@ for field in ('braveBaseUrl', 'exaBaseUrl'):
         sys.exit(1)
 \""
 
+# /curator is pi-web-access' only writer that calls saveConfig(): it writes through
+# this stowed symlink into the tracked file (dirties the repo), and its provider picker
+# writes the scalar `provider` that silently kills the brave -> exa route above. So the
+# command is UNREGISTERED (index.ts isCommandEnabled honours commands.<name>.enabled),
+# not merely pinned: the write path is gone rather than detected afterwards. The two
+# value pins below are the backstop for the per-call `workflow` parameter, which
+# survives the command because web_search/source_check accept it on any call.
+check "pi: /curator is disabled and workflow pinned to none" \
+    bash -c "python3 -c \"
+import json, sys
+ws = json.load(open('$DOTFILES/base/pi/.pi/web-search.json'))
+curator = (ws.get('commands') or {}).get('curator') or {}
+if curator.get('enabled') is not False:
+    sys.stderr.write('commands.curator.enabled must be false: %r\\n' % (curator,))
+    sys.exit(1)
+if ws.get('workflow') != 'none':
+    sys.stderr.write('workflow must be none: %r\\n' % (ws.get('workflow'),))
+    sys.exit(1)
+\""
+
 # Removed 2026-11-21: measured on pi-web-access 0.48.0, its SSRF guard rejects a LAN
 # `firecrawlBaseUrl` without `ssrf.allowRanges`. Re-entry needs a host-level override for
 # web-search.json (one stowed symlink — GOTCHAS) plus that range, not a base edit.
@@ -4045,6 +4065,19 @@ check_not "safety: nothing forwards a credential into a tmux server or window" \
     'secrets/env\.fish|tmux -e ' "$DOTFILES/base/tmux/.config/tmux/tmux.conf"
 check_has "safety: creds execs in a child fish (one-shot, never an export)" \
     'command fish --no-config -c.*exec \$argv' "$DOTFILES/base/fish/.config/fish/config.fish"
+# A git-crypt-locked store is readable ciphertext: name the lock rather than hand
+# fish binary as code. Fake store under a throwaway HOME, no real values read.
+if command -v fish >/dev/null 2>&1; then
+    check_full "safety: creds names a locked store instead of sourcing ciphertext" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/dotfiles/secrets"
+            printf "\0GITCRYPT\0\n" >"$d/dotfiles/secrets/env.fish"
+            HOME="$d" fish --no-config -c "source $1; creds" 2>&1 >/dev/null | grep -q "git-crypt locked"' \
+        _ "$FISH_CFG"
+else
+    _skip "safety: creds names a locked store instead of sourcing ciphertext" \
+        "fish is not installed on this host"
+fi
 check_not "safety: L0 — config.fish never sources the secrets file at startup" \
     '^[[:space:]]*[^#]*source[[:space:]]+[^ ]*secrets/env\.fish' "$FISH_CFG"
 _l0_confd=$(grep -lE '^[[:space:]]*[^#]*source[[:space:]]+[^ ]*secrets/env\.fish' \

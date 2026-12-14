@@ -14,6 +14,11 @@ function creds --description 'load secrets/env.fish for one command, or into thi
         echo 'creds: no readable' $f '(git-crypt locked?)' >&2
         return 1
     end
+    # A locked store is readable ciphertext; never hand binary to fish as code.
+    if head -c 16 $f 2>/dev/null | grep -aq GITCRYPT
+        echo 'creds:' $f 'is git-crypt locked (git-crypt unlock)' >&2
+        return 1
+    end
     if test (count $argv) -eq 0
         source $f
         echo 'creds: loaded into this shell:' (string match -rg '^\s*set\s+-\w*x\w*\s+([A-Za-z_][A-Za-z0-9_]*)' <$f | string join ' ')
