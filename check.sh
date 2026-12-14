@@ -3301,13 +3301,14 @@ check_not "pig: bootstrap never installs the other Go rewrite" \
     "${_ZORO_IMPOSTOR}/pig" "$DOTFILES/bootstrap.sh"
 # Repo-wide, so a NEW file cannot start depending on it: every mention has to sit
 # in one of the files that must name it — the naming rule (spec + gotchas), the
-# README section that tells a reader which project is meant, the one refusal that
-# quotes the discriminator, and TODO's open work. Anywhere else is a review event.
+# README section that tells a reader which project is meant, and the one refusal that
+# quotes the discriminator. Anywhere else is a review event. TODO.md left this list
+# when its WSL-migration item went; re-add it rather than a new file if it names it again.
 check_has "naming: the spec carries the naming rule (impostor named once, by name)" \
     "$_ZORO_IMPOSTOR" "$DOTFILES/docs/AGENT-SAFETY.md"
 check_has "naming: gotchas carry the one-command discriminator" \
     "$_ZORO_IMPOSTOR" "$DOTFILES/docs/GOTCHAS.md"
-_ZORO_ALLOW="TODO.md base/pi/README.md base/pi/.local/bin/pi-use docs/AGENT-SAFETY.md docs/GOTCHAS.md"
+_ZORO_ALLOW="base/pi/README.md base/pi/.local/bin/pi-use docs/AGENT-SAFETY.md docs/GOTCHAS.md"
 _zoro_hits=$(git -C "$DOTFILES" grep -l -- "$_ZORO_IMPOSTOR" 2>/dev/null || true)
 _zoro_extra=$(printf '%s\n' "$_zoro_hits" | grep -vxF "$(printf '%s\n' $_ZORO_ALLOW)" || true)
 [[ -n "$_zoro_extra" ]] && printf '      %s\n' "$_zoro_extra"
