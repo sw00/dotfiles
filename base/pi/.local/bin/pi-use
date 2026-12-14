@@ -7,11 +7,14 @@
 # ~/.local/bin/pi symlink — and records the choice in ~/.pi/agent/pi-variant so
 # it can tell "chosen" from "reset".
 #
-# No wrapper script on purpose: a shim makes pi's self-updater classify the
-# install as unknown and refuse `pi update --self`; a symlink keeps every
-# binary's real path intact. pi-bolt's launcher resolves itself with readlink -f
-# and runs ../install.sh, so it must be reached through its own
-# ~/.local/bin/pi-bolt entry (same directory, hence the relative target).
+# No wrapper script for pi or bolt, on purpose: a shim makes their self-updater
+# classify the install as unknown and refuse `pi update --self`; a symlink keeps the
+# binary's real path intact. pi-bolt's launcher resolves itself with readlink -f and
+# runs ../install.sh, so it must be reached through its own ~/.local/bin/pi-bolt entry
+# (same directory, hence the relative target). PiG is the exception, and pi-pig is why:
+# it reads ~/.pi/agent only under PIG_USE_PI_DIRS=1, mise (not a self-updater) owns its
+# version, and nothing but a fish shell set that variable — so `pi-use pig` links a
+# launcher that exports it at every exec. See base/pi/.local/bin/pi-pig's header.
 #
 # Drift facts (pi 1.4.0 dist): `pi update --self` never touches
 # ~/.local/bin/pi — it only writes ~/.pi/agent/install/{staging,releases,
@@ -25,17 +28,18 @@
 # a Node child process. It is a drop-in only in shared mode — PIG_USE_PI_DIRS=1
 # makes it read this same ~/.pi/agent (settings, auth, trust, sessions,
 # extensions) under Pi's own lock protocol, so nothing is provisioned per variant
-# and `pi-use pi` is the whole rollback. set_pig refuses the flip without that
-# exact value, and refuses a binary it cannot identify as PiG: the OTHER Go
+# and `pi-use pi` is the whole rollback. That variable is now set by the launcher this
+# script links (pi-pig) rather than by the caller's environment, and set_pig refuses a
+# binary it cannot identify as PiG: the OTHER Go
 # rewrite that ships as `pig` (ZoroSpace/pig) has no extension system and must
 # never be flipped in. Until 0.8 the banner discriminated (`<pig>+<pi>` vs a bare
 # version); PiG 0.9 prints pi's bare version too, so identity now comes from PiG's
 # own `version` surface, which names the `upstream pi` pin it implements. A
-# pre-0.9 release still flips on its banner. It also links the RESOLVED
+# pre-0.9 release still flips on its banner. Validation resolves the RESOLVED
 # binary, never the path `command -v` reported — on a mise host that is a shim
-# (`~/.local/share/mise/shims/pig`), a symlink that only resolves while its own
-# directory is on PATH. PiG's version belongs to mise (github:), not to
-# `pi update --self`.
+# (`~/.local/share/mise/shims/pig`) whose --version is mise's own, not PiG's. The link
+# it then writes is pi-pig, not the binary: PiG's version belongs to mise (github:),
+# not to `pi update --self`.
 #
 # Pi-bolt is the DEFAULT: pi 1.4.0 compiled ahead of time, sharing ~/.pi/agent
 # (settings, auth, trust, sessions, extensions), installed by its own curl
@@ -50,7 +54,7 @@ pi_link=$bin_dir/pi
 state_file=$HOME/.pi/agent/pi-variant
 upstream_target=../../.pi/agent/bin/pi   # the relative form install.sh creates
 bolt_target=pi-bolt
-pig_target=pig
+pig_target=pi-pig
 
 die() { printf 'pi-use: %s\n' "$*" >&2; exit 1; }
 
@@ -64,9 +68,12 @@ die() { printf 'pi-use: %s\n' "$*" >&2; exit 1; }
 # a broken install. Ask mise where the tool actually lives, and only fall back to
 # plain resolution on hosts without mise.
 lookup_pig() {
+    # `-C "$HOME"` for the same reason pi-pig uses it: `mise which` answers for the
+    # CURRENT directory, so the flip and the launcher must ask the same question or a
+    # project-local mise.toml could get a different binary validated than executed.
     if command -v mise >/dev/null 2>&1; then
-        if mise which pig >/dev/null 2>&1; then
-            mise which pig
+        if mise -C "$HOME" which pig >/dev/null 2>&1; then
+            mise -C "$HOME" which pig
             return 0
         fi
     fi
@@ -102,10 +109,10 @@ link_target() {
     [ -L "$pi_link" ] && readlink "$pi_link" || true
 }
 
-# PiG is a single Go binary with no launcher of its own, so its link carries the
-# RESOLVED binary path (see set_pig); identity therefore falls back to the
-# basename for an absolute target. bolt and upstream are same-dir/shallow-relative
-# links and match exactly.
+# pig links the pi-pig launcher — a same-dir name, like bolt, because the launcher
+# ships in this stow package. The absolute form is still accepted so a host that has not
+# re-run `pi-use pig` since 2026-12 reads as pig rather than drift; that was the old
+# shape, which recorded the resolved binary.
 is_pig_target() {
     [ "$1" = "$pig_target" ] && return 0
     case "$1" in
@@ -245,16 +252,22 @@ set_pig() {
     # under Pi's lock protocol, so the extension stack and every settled trust
     # answer carry over. Without it PiG writes its own ~/.pig/agent — different
     # settings, an unseeded trust store, sessions upstream pi may not resume — and
-    # nothing reports an error, so the flip is refused instead.
-    [ "${PIG_USE_PI_DIRS:-}" = 1 ] \
-        || die "PIG_USE_PI_DIRS=1 is required (only that exact value enables shared mode) — it is exported by conf.d/pig.fish; restart the shell or set it for this command. Nothing changed."
+    # nothing reports an error. So the link carries the pi-pig LAUNCHER, which exports
+    # that variable at every exec, instead of requiring the caller's environment to
+    # carry it: the fish export covered interactive shells only and left cron, launchd
+    # and the Paseo daemon launching PiG unshared.
+    [ -x "$bin_dir/$pig_target" ] \
+        || die "$bin_dir/$pig_target is missing — it ships in the pi stow package (restow: stow --restow --no-folding -d base -t ~ pi). Nothing changed."
+    # Presence is not the contract: a launcher without the export would leave every
+    # launch unshared while looking wired up, and `pi-use status` infers shared mode from
+    # this link. Assert the one line that does the work.
+    grep -qx 'export PIG_USE_PI_DIRS' "$bin_dir/$pig_target" 2>/dev/null \
+        || die "$bin_dir/$pig_target does not export PIG_USE_PI_DIRS — restow the pi package (stow --restow --no-folding -d base -t ~ pi). Nothing changed."
     require_our_link
-    # Link the RESOLVED path, not the same-dir name and not a shim: PiG is a single
-    # binary that mise/github installs outside ~/.local/bin, so a relative `pig` target
-    # would dangle and leave `pi` unrunnable, and a shim target works only under the
-    # PATH that owns it. It is a plain binary, not a launcher, so an absolute target
-    # is safe here — unlike bolt, which resolves itself.
-    flip_link "$pig_bin"
+    # The launcher resolves the binary through mise at run time, so a mise upgrade
+    # needs no re-flip; the validation above is what guarantees a PiG binary is there
+    # to be found.
+    flip_link "$pig_target"
     write_state pig
     # 0.9's bare --version says nothing about PiG, so the report prefers the
     # `version` surface's own pig line when the binary answered one.
@@ -266,6 +279,7 @@ set_pig() {
         [ -n "$pig_label" ] || pig_label=$ver
     fi
     printf 'pi-use: pi -> pig (PiG %s, %s)\n' "$pig_label" "$pig_bin"
+    printf 'pi-use:   launcher: %s (exports PIG_USE_PI_DIRS=1 at every launch)\n' "$bin_dir/$pig_target"
     printf 'pi-use:   shared tree: %s (settings, auth, trust, sessions, extensions)\n' "$HOME/.pi/agent"
     printf 'pi-use:   rollback: pi-use pi   (one symlink, no migration)\n'
 }
@@ -297,9 +311,14 @@ show_status() {
     # silently swaps the settings tree, the trust store and this repo's extensions
     # for ~/.pig/agent. Say which one is live on every run.
     if [ "$have" = pig ]; then
-        if [ "${PIG_USE_PI_DIRS:-}" = 1 ]; then
+        # Shared mode is a property of the LINK now: pi-pig exports the variable at
+        # every exec, so no caller's environment matters. An absolute pig target is the
+        # pre-2026-12 shape, which relied on the caller having exported it, so that one
+        # still has to report the risk.
+        if [ "$target" = "$pig_target" ] && grep -qx 'export PIG_USE_PI_DIRS' "$bin_dir/$pig_target" 2>/dev/null; then
             upstream=$(cat "$HOME/.pi/agent/install/current-version" 2>/dev/null || true)
             base=$(pig_pi_base || true)
+            printf 'shared:  %s\n' 'pi-pig exports PIG_USE_PI_DIRS=1 for every launch through pi'
             if [ -n "$base" ] && [ -n "$upstream" ] && [ "$base" = "$upstream" ]; then
                 printf 'aligned: pi %s · upstream %s (in step · informational)\n' \
                     "$base" "$upstream"
@@ -307,9 +326,12 @@ show_status() {
                 printf 'aligned: pi %s · upstream %s (informational — PiG pins its Pi base per release)\n' \
                     "${base:-unknown}" "${upstream:-unknown}"
             fi
+        elif [ "$target" = "$pig_target" ]; then
+            printf 'degraded: %s\n' \
+                "$bin_dir/$pig_target does not export PIG_USE_PI_DIRS — every launch is UNshared. Restow the pi package"
         else
             printf 'degraded: %s\n' \
-                'PIG_USE_PI_DIRS is not 1 — pig is UNshared: ~/.pig/agent instead of ~/.pi/agent, so settings, trust and the repo extensions are not in play'
+                'old absolute pig link — pig runs UNshared unless the caller exported PIG_USE_PI_DIRS=1 (fish only). Re-flip: pi-use pig'
         fi
     fi
     # First run on a machine nobody recorded a choice on: adopt what is there.

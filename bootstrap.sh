@@ -815,15 +815,17 @@ _ensure_self_managed() {
 
 # True when ~/.local/bin/pi honours the recorded pi-use variant $1, using the
 # SAME link shapes pi-use writes: bolt is a same-dir relative name (its launcher
-# and its release binary both live beside ~/.local/bin/pi-bolt), pig is the
-# absolute path of the resolved binary (it has no launcher).
+# and its release binary both live beside ~/.local/bin/pi-bolt), pig is the pi-pig
+# launcher (PiG needs PIG_USE_PI_DIRS=1 set at exec, so it gets a launcher where the
+# self-updating variants cannot), and the pre-2026-12 absolute binary path is still
+# accepted for a host that has not re-flipped.
 _pi_use_link_matches() {
     local want="$1" target
     [[ -L "$HOME/.local/bin/pi" ]] || return 1
     target="$(readlink "$HOME/.local/bin/pi")" || return 1
     case "$want" in
         bolt) [[ "$target" == "pi-bolt" ]] ;;
-        pig) [[ "$target" == "pig" || "$target" == /*/pig ]] ;;
+        pig) [[ "$target" == "pi-pig" || "$target" == "pig" || "$target" == /*/pig ]] ;;
         pi) [[ "$target" == "../../.pi/agent/bin/pi" || "$target" == "$HOME/.pi/agent/bin/pi" ]] ;;
         *) return 1 ;;
     esac

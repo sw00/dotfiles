@@ -3257,6 +3257,7 @@ fi
 # split the way pi's own do: repo-level always, host-level only where the thing
 # is installed (CI runners have neither).
 _PI_USE="$DOTFILES/base/pi/.local/bin/pi-use"
+_PI_PIG="$DOTFILES/base/pi/.local/bin/pi-pig"
 check "pi-use: exists in the pi stow package" test -f "$_PI_USE"
 check "pi-use: is executable" test -x "$_PI_USE"
 check_not "mise: pi-bolt is NOT mise-managed (its own installer + pi-use own it)" \
@@ -3315,12 +3316,15 @@ check "pig: every mention of the impostor is inside the allowlist" \
 check_has "bootstrap: ensure_pi honours a deliberate pi-bolt flip" \
     'pi-variant' "$DOTFILES/bootstrap.sh"
 
-# pi-use's pig target is the RESOLVED binary path, not the same-dir name: pig
-# comes from `go install`/mise (usually not ~/.local/bin), so a relative `pig`
-# target dangles and leaves `pi` unrunnable. Both halves of that contract are
-# asserted, plus a behavioural flip under a throwaway HOME below.
-check_has "pi-use: pig links the resolved binary, not the same-dir name" \
-    'flip_link "\$pig_bin"' "$_PI_USE"
+# pig links the pi-pig LAUNCHER (a same-dir name, shipped in the same stow package),
+# because shared mode has to be set at exec: PIG_USE_PI_DIRS=1 is what makes PiG read
+# ~/.pi/agent, and a fish-only export left cron, launchd and the Paseo daemon running
+# it unshared. The binary requirements (identity, resolution) still gate the flip; the
+# target changed. The launcher's own behaviour is asserted below.
+check_has "pi-use: pig links the launcher, not the binary" \
+    'flip_link "\$pig_target"' "$_PI_USE"
+check_has "pi-use: the pig launcher must exist before the flip (no half-wired host)" \
+    'bin_dir/\$pig_target' "$_PI_USE"
 check_has "pi-use: the link is swapped by rename, so it is never absent mid-flip" \
     'mv -f "\$link_tmp"' "$_PI_USE"
 check_has "pi-use: recognises an absolute pig link target as the pig variant" \
@@ -3330,42 +3334,25 @@ if command -v pi-use >/dev/null 2>&1; then
     check "pi-use: stowed live at ~/.local/bin/pi-use" \
         bash -c '[[ "$(readlink -f "$HOME/.local/bin/pi-use")" == "$1" ]]' _ "$_PI_USE"
 
-    # Behavioural, on a fake binary — PiG's two preconditions ARE the contract.
-    # The link must carry the RESOLVED path (a mise/github install lives outside
-    # ~/.local/bin, so a relative `pig` target dangles and leaves `pi` unrunnable),
-    # stay runnable, and read back as pig through `current`. $0 is the script path,
-    # passed by check().
-    check_full "pi-use: pig flip links the resolved binary (PIG_USE_PI_DIRS=1)" bash -c '
+    # Behavioural, on a fake binary — PiG's preconditions ARE the contract. The flip
+    # must link the launcher (a same-dir name, so it works from any PATH), leave the
+    # link runnable, record the choice, and read back as pig. `env -u` matters: shared
+    # mode is no longer the caller's job, so the flip must succeed with the variable
+    # unset — that is the launchd/cron case this launcher exists for. $0 is the script
+    # path, passed by check().
+    check_full "pi-use: pig flip links the launcher with PIG_USE_PI_DIRS unset" bash -c '
         tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
         mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/toolbin"
         printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
         printf "#!/bin/sh\necho 0.7.0+1.5.0\n" >"$tmp/toolbin/pig"
-        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/toolbin/pig"
+        printf "#!/bin/sh\nexport PIG_USE_PI_DIRS\n" >"$tmp/.local/bin/pi-pig"
+        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/toolbin/pig" "$tmp/.local/bin/pi-pig"
         ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
-        HOME="$tmp" PATH="$tmp/toolbin:$PATH" PIG_USE_PI_DIRS=1 "$0" pig >/dev/null 2>&1 || exit 1
-        [ "$(readlink "$tmp/.local/bin/pi")" = "$tmp/toolbin/pig" ] || exit 2
+        HOME="$tmp" PATH="$tmp/toolbin:$PATH" env -u PIG_USE_PI_DIRS "$0" pig >/dev/null 2>&1 || exit 1
+        [ "$(readlink "$tmp/.local/bin/pi")" = "pi-pig" ] || exit 2
         [ -x "$tmp/.local/bin/pi" ] || exit 3
         [ "$(cat "$tmp/.pi/agent/pi-variant" 2>/dev/null)" = pig ] || exit 4
         [ "$(HOME="$tmp" PATH="$tmp/toolbin:$PATH" "$0" current)" = pig ] || exit 5
-    ' "$_PI_USE"
-
-    # A plain-file pig cannot catch a resolution regression: the reported path and the
-    # resolved path are identical, so linking the shim and linking the binary look the
-    # same. A shimmed pig is what mise actually produces, and the failure it hides is
-    # real — the link then only works while the owning shims dir is on PATH.
-    check_full "pi-use: pig flip resolves a symlinked shim (link never records the shim)" bash -c '
-        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
-        mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/shim" "$tmp/real/0.7.0/bin"
-        printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
-        printf "#!/bin/sh\necho 0.7.0+1.5.0\n" >"$tmp/real/0.7.0/bin/pig"
-        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/real/0.7.0/bin/pig"
-        ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
-        ln -s ../real/0.7.0/bin/pig "$tmp/shim/pig"
-        HOME="$tmp" PATH="$tmp/shim:$PATH" PIG_USE_PI_DIRS=1 "$0" pig >/dev/null 2>&1 || exit 1
-        [ "$(readlink "$tmp/.local/bin/pi")" = "$tmp/real/0.7.0/bin/pig" ] || exit 2
-        [ -x "$tmp/.local/bin/pi" ] || exit 3
-        [ "$(PATH=/usr/bin:/bin "$tmp/.local/bin/pi" 2>/dev/null)" = 0.7.0+1.5.0 ] || exit 4
-        [ "$(HOME="$tmp" PATH=/usr/bin:/bin "$0" current)" = pig ] || exit 5
     ' "$_PI_USE"
 
     # A mise shim is not a symlink to the tool: it is the mise binary in disguise, so
@@ -3382,35 +3369,87 @@ if command -v pi-use >/dev/null 2>&1; then
         chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/real/0.7.0/bin/pig" "$tmp/shim/pig"
         ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
         # mise answers `which pig` with the install path, exactly as the real one does.
-        printf "#!/bin/sh\n[ \"\$1\" = which ] && { echo \"$tmp/real/0.7.0/bin/pig\"; exit 0; }; exit 1\n" >"$tmp/bin/mise"
+        printf "#!/bin/sh\necho \"$tmp/real/0.7.0/bin/pig\"\n" >"$tmp/bin/mise"
         chmod +x "$tmp/bin/mise"
-        out=$(HOME="$tmp" PATH="$tmp/bin:$tmp/shim:$PATH" PIG_USE_PI_DIRS=1 "$0" pig 2>&1) || exit 2
-        [ "$(readlink "$tmp/.local/bin/pi")" = "$tmp/real/0.7.0/bin/pig" ] || exit 3
+        printf "#!/bin/sh\nexport PIG_USE_PI_DIRS\n" >"$tmp/.local/bin/pi-pig"; chmod +x "$tmp/.local/bin/pi-pig"
+        out=$(HOME="$tmp" PATH="$tmp/bin:$tmp/shim:$PATH" "$0" pig 2>&1) || exit 2
+        [ "$(readlink "$tmp/.local/bin/pi")" = "pi-pig" ] || exit 3
         printf "%s" "$out" | grep -q "0.7.0+1.5.0" || exit 4
     ' "$_PI_USE"
 
-    # Shared mode is the only supported posture and `1` is the only enabling value:
-    # anything else silently swaps ~/.pi/agent for ~/.pig/agent (settings, trust,
-    # every extension) with no error. Every refusal must leave the link AND the state
-    # file untouched — a half-done flip is worse than a refused one. `env -u` matters:
-    # the live shell exports the variable, so an inherited value would mask this.
-    check_full "pi-use: pig flip refused unless PIG_USE_PI_DIRS is exactly 1 (link+state untouched)" bash -c '
-        tmp=$(mktemp -d); trap "rm -rf \"$tmp\"" EXIT
-        mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/toolbin"
+    # The launcher is a product, not a fixture, so it is tested directly: a caller with
+    # the variable unset (launchd, cron, the Paseo daemon) and a caller that sets it to
+    # something else both have to reach PiG with the exact value 1. That is the whole
+    # reason pi-pig exists, so it is asserted rather than described. `mise` is faked so
+    # the test never depends on the host's install.
+    check_full "pi-pig: exports PIG_USE_PI_DIRS=1 whatever the caller env says" bash -c '
+        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
+        mkdir -p "$tmp/bin"
+        cat >"$tmp/bin/pig" <<"EOS"
+#!/bin/sh
+[ "$1" = version ] && { echo "pig: 0.9.0"; echo "upstream pi: 1.7.0"; exit 0; }
+printf %s "${PIG_USE_PI_DIRS:-unset}"
+EOS
+        printf "#!/bin/sh\necho \"$tmp/bin/pig\"\n" >"$tmp/bin/mise"
+        chmod +x "$tmp/bin/pig" "$tmp/bin/mise"
+        [ "$(env -u PIG_USE_PI_DIRS PATH="$tmp/bin:/usr/bin:/bin" "$0")" = 1 ] || exit 2
+        [ "$(PIG_USE_PI_DIRS=0 PATH="$tmp/bin:/usr/bin:/bin" "$0")" = 1 ] || exit 3
+        [ "$(PIG_USE_PI_DIRS=true PATH="$tmp/bin:/usr/bin:/bin" "$0")" = 1 ] || exit 4
+    ' "$_PI_PIG"
+
+    # PiG comes from mise, never from PATH: a `pig` earlier on PATH can be the OTHER Go
+    # rewrite, which has no extension system, so running it would drop the safety stack
+    # silently. mise is asked first even when a pig is right there.
+    check_full "pi-pig: takes the binary from mise, not from a pig earlier on PATH" bash -c '
+        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
+        mkdir -p "$tmp/bin"
+        printf "#!/bin/sh\necho from-pig-on-path\n" >"$tmp/bin/pig"
+        printf "#!/bin/sh\ncase \" \$* \" in *\" version \"*) printf \"pig: 0.9.0\\nupstream pi: 1.7.0\\n\";; *) echo from-mise;; esac\n" >"$tmp/bin/realpig"
+        printf "#!/bin/sh\necho \"$tmp/bin/realpig\"\n" >"$tmp/bin/mise"
+        chmod +x "$tmp/bin/pig" "$tmp/bin/realpig" "$tmp/bin/mise"
+        [ "$(PATH="$tmp/bin:/usr/bin:/bin" "$0")" = from-mise ] || exit 2
+    ' "$_PI_PIG"
+
+    # Resolution happens at every exec now, so the flip and the launcher must ask mise the
+    # SAME question: a project-local mise.toml could otherwise get a cwd-relative answer
+    # while `pi` later runs the $HOME one, validating one binary and executing another.
+    # The fake mise answers differently on purpose; the impostor half has no PiG identity,
+    # so a flip that asks the wrong question is refused outright (exit 2).
+    check_full "pi-use: the pig flip asks mise the same question the launcher does" bash -c '
+        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
+        mkdir -p "$tmp/.local/bin" "$tmp/.pi/agent/bin" "$tmp/bin"
+        printf "#!/bin/sh\nexport PIG_USE_PI_DIRS\n" >"$tmp/.local/bin/pi-pig"; chmod +x "$tmp/.local/bin/pi-pig"
         printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
-        printf "#!/bin/sh\necho 0.7.0+1.5.0\n" >"$tmp/toolbin/pig"
-        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/toolbin/pig"
-        ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
-        for v in UNSET 0 true; do
-            if [ "$v" = UNSET ]; then
-                HOME="$tmp" PATH="$tmp/toolbin:$PATH" env -u PIG_USE_PI_DIRS "$0" pig >/dev/null 2>&1 && exit 1
-            else
-                HOME="$tmp" PATH="$tmp/toolbin:$PATH" PIG_USE_PI_DIRS="$v" "$0" pig >/dev/null 2>&1 && exit 1
-            fi
-            [ "$(readlink "$tmp/.local/bin/pi")" = "../../.pi/agent/bin/pi" ] || exit 2
-            [ ! -e "$tmp/.pi/agent/pi-variant" ] || exit 3
-        done
+        printf "#!/bin/sh\necho 1.5.0\n" >"$tmp/bin/impig"
+        printf "#!/bin/sh\ncase \" \$* \" in *\" version \"*) printf \"pig: 0.9.0\\nupstream pi: 1.7.0\\n\";; *) echo 1.7.0;; esac\n" >"$tmp/bin/realpig"
+        chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/bin/impig" "$tmp/bin/realpig"
+        cat >"$tmp/bin/mise" <<EOS
+#!/bin/sh
+if [ "\$1" = -C ]; then echo "$tmp/bin/realpig"; else echo "$tmp/bin/impig"; fi
+EOS
+        chmod +x "$tmp/bin/mise"
+        out=$(HOME="$tmp" PATH="$tmp/bin:/usr/bin:/bin" "$0" pig 2>&1) || exit 2
+        printf "%s" "$out" | grep -q "0.9.0" || exit 3
+        [ "$(readlink "$tmp/.local/bin/pi")" = "pi-pig" ] || exit 4
     ' "$_PI_USE"
+
+    # No mise on PATH is the launchd/cron path: the shim fallback has to work, and has
+    # to refuse a stale or untrusted shim (mise's own message would be the only error
+    # otherwise, and nothing would say which pin failed). Both halves in one fixture.
+    check_full "pi-pig: the no-mise fallback runs a real PiG and refuses a stale shim" bash -c '
+        tmp=$(cd "$(mktemp -d)" && pwd -P); trap "rm -rf \"$tmp\"" EXIT
+        mkdir -p "$tmp/.local/share/mise/shims"
+        cat >"$tmp/.local/share/mise/shims/pig" <<"EOS"
+#!/bin/sh
+[ "$1" = version ] && { echo "pig: 0.9.0"; echo "upstream pi: 1.7.0"; exit 0; }
+printf %s "${PIG_USE_PI_DIRS:-unset}"
+EOS
+        chmod +x "$tmp/.local/share/mise/shims/pig"
+        [ "$(env -u PIG_USE_PI_DIRS HOME="$tmp" PATH=/usr/bin:/bin "$0")" = 1 ] || exit 2
+        printf "#!/bin/sh\necho \"config files are not trusted\"\n" >"$tmp/.local/share/mise/shims/pig"
+        out=$(HOME="$tmp" PATH=/usr/bin:/bin "$0" 2>&1) && exit 3
+        printf "%s" "$out" | grep -q "not a usable PiG" || exit 4
+    ' "$_PI_PIG"
 
     # Identity is what a bin dir cannot fake. Until 0.8 the banner discriminated
     # (<pig>+<pi> vs the impostor's bare 1.5.0); 0.9 prints a bare version too, so
@@ -3440,14 +3479,25 @@ if command -v pi-use >/dev/null 2>&1; then
         printf "#!/bin/sh\nexit 0\n" >"$tmp/.pi/agent/bin/pi"
         printf "#!/bin/sh\ncase \$1 in version) printf \"pig: 0.9.0\\nupstream pi: 1.7.0\\n\";; *) echo 1.7.0;; esac\n" >"$tmp/toolbin/pig"
         chmod +x "$tmp/.pi/agent/bin/pi" "$tmp/toolbin/pig"
+        printf "#!/bin/sh\nexport PIG_USE_PI_DIRS\n" >"$tmp/.local/bin/pi-pig"; chmod +x "$tmp/.local/bin/pi-pig"
         ln -s ../../.pi/agent/bin/pi "$tmp/.local/bin/pi"
-        HOME="$tmp" PATH="$tmp/toolbin:$PATH" PIG_USE_PI_DIRS=1 "$0" pig >/dev/null 2>&1 || exit 1
-        [ "$(readlink "$tmp/.local/bin/pi")" = "$tmp/toolbin/pig" ] || exit 2
+        HOME="$tmp" PATH="$tmp/toolbin:$PATH" "$0" pig >/dev/null 2>&1 || exit 1
+        [ "$(readlink "$tmp/.local/bin/pi")" = "pi-pig" ] || exit 2
         [ "$(cat "$tmp/.pi/agent/pi-variant" 2>/dev/null)" = pig ] || exit 3
     ' "$_PI_USE"
 
     check "pi-use: no drift between the recorded variant and the pi symlink" \
         pi-use status
+
+    if [ "$(cat "${HOME}/.pi/agent/pi-variant" 2>/dev/null)" = pig ]; then
+        # Host-level, because every assertion above reads the repo's copy. A pig host
+        # whose live entry is the old binary link runs unshared from launchd and cron,
+        # and `pi-use status` would be the only place that said so.
+        check "pig: the live entry is the pi-pig launcher, not the binary" \
+            bash -c '[ "$(readlink "$HOME/.local/bin/pi")" = pi-pig ]'
+        check "pig: the live launcher exports PIG_USE_PI_DIRS=1 (stowed copy)" \
+            bash -c 'grep -qx "export PIG_USE_PI_DIRS" "$HOME/.local/bin/pi-pig"'
+    fi
 
     # Under an active pi-bolt default, the pieces that make the flip real are not
     # optional: a half-wired host must fail here, not at pi's first start.
@@ -3464,12 +3514,17 @@ if command -v pi-use >/dev/null 2>&1; then
             bash -c 'pi-use status | grep -q "^aligned: pi"'
     fi
 
-    # PiG hosts Pi's own TS extensions in a Node child process, so the flip is safe
-    # only in shared mode: the gate is asserted as the CONDITION pi-use tests, not as
-    # prose about it. This replaces the old "no extension system" warning, which
-    # described the impostor rather than the binary this target installs.
-    check_has "pi-use: the pig flip is gated on the exact value PIG_USE_PI_DIRS=1" \
-        'PIG_USE_PI_DIRS:-}"[[:space:]]*=[[:space:]]*1' "$_PI_USE"
+    # The gate moved from the flip to the launcher: that is the whole point of pi-pig,
+    # and a regression here (the export silently dropped, or written without `export`)
+    # would restore the fish-only behaviour with every other assertion still green.
+    check_has "pi-pig: sets PIG_USE_PI_DIRS=1 (the exact enabling value)" \
+        '^PIG_USE_PI_DIRS=1$' "$_PI_PIG"
+    check_has "pi-pig: exports it, not a shell-local assignment" \
+        '^export PIG_USE_PI_DIRS$' "$_PI_PIG"
+    check "pi-pig: exists in the pi stow package and is executable" test -x "$_PI_PIG"
+    check_full "pi-pig: shellcheck clean as POSIX sh" shellcheck -S warning -s sh "$_PI_PIG"
+    check_has "pi-pig: resolves through mise pinned to HOME, not the current directory" \
+        'mise -C "\$HOME" which pig' "$_PI_PIG"
 
     # Host probe for the binary itself: the two facts every assertion above assumes.
     # PiG 0.9's --version is a bare pi version, the impostor's shape, so identity is

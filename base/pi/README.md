@@ -64,11 +64,18 @@ the active release at load time.
 `base/pi/.local/bin/pi-use`) is what moves it. Every variant reads the same
 config only where the table says so.
 
+For `pig` the link names **`pi-pig`**, a launcher rather than the binary: shared mode
+(`PIG_USE_PI_DIRS=1`) has to be set at exec, and a fish-only export left bash, cron,
+launchd and the Paseo daemon launching PiG unshared. The launcher resolves the binary
+through mise — never a bare `pig` on PATH, which could be the other Go rewrite. `pi` and
+`bolt` keep linking their real binaries, because their self-updaters classify anything
+else as an unknown install.
+
 | command | runs | config | extensions |
 | --- | --- | --- | --- |
 | `pi-use bolt` | pi-bolt 1.0.9 — pi 1.4.0 compiled AOT — **the default** | `~/.pi/agent` | all, via jiti in JSC's interpreter (runtime-verified) |
 | `pi-use pi` | upstream managed install | `~/.pi/agent` | all — the rollback path and the zero-lag option |
-| `pi-use pig` | PiG 0.9.0 (pi 1.7.0) — the same Pi, in Go (`PIG_USE_PI_DIRS=1`) | `~/.pi/agent` | all — PiG implements Pi's extension model (process-hosted TS) |
+| `pi-use pig` | PiG 0.9.0 (pi 1.7.0) — the same Pi, in Go (via the `pi-pig` launcher) | `~/.pi/agent` | all — PiG implements Pi's extension model (process-hosted TS) |
 
 `pi-use status` reports the link, the variant and what is actually running, and
 fails on drift (a recorded choice that the symlink no longer honours). A flip is
@@ -404,7 +411,8 @@ at `cost: 0`, so they appear with tokens and no USD — read their quota from
 Claude Code, not this dashboard.
 
 **Jan:** Native per-conversation usage display. A unified cross-tool tracker
-is deferred — see TODO.md.
+is deferred, and no item tracks it — revisit if the per-tool dashboards stop being
+the answer.
 
 ## Hypa integration
 

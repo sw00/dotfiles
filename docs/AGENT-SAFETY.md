@@ -438,8 +438,9 @@ subagent example (`extensions/subagent/index.ts` resolves the running release wh
 
 There is **one state dir.** `PIG_USE_PI_DIRS=1` (only the exact value `1` works)
 makes PiG use `~/.pi/agent` and the project `.pi/`, with pi's settings, auth and
-session formats and its lock protocol. It is set in `conf.d/pig.fish`, never in
-settings. `~/.pig` is PiG's SDK and Piglet cache only: never stow it, merge it or
+session formats and its lock protocol. The `pi-pig` launcher that `pi-use pig` links
+exports it at each exec of `pi` — so bash, cron, launchd and Paseo launches get it too —
+and `conf.d/pig.fish` keeps exporting it for interactive shells. It is never in settings. `~/.pig` is PiG's SDK and Piglet cache only: never stow it, merge it or
 "deduplicate" it. If `~/.pig/agent` exists, PiG ran unshared. The probe residue
 currently on this host moves to `~/.pig-agent-unshared-20261116` *before* the
 `check.sh` assertion lands — asserting first would fail a green host. (UNVERIFIED

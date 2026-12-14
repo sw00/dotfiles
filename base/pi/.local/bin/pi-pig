@@ -1,0 +1,52 @@
+#!/bin/sh
+# pi-pig — launch PiG in shared mode, whatever launched it.
+#
+# Why this file exists: PiG reads ~/.pi/agent (settings, auth, trust, sessions,
+# extensions) only under PIG_USE_PI_DIRS=1, and nothing set that except
+# conf.d/pig.fish. A launch from bash, cron, launchd or the Paseo daemon therefore ran
+# PiG *unshared* — a second ~/.pig/agent, no settings, none of this repo's extensions —
+# and the first symptom was a 401, not an error. `pi-use pig` links ~/.local/bin/pi to
+# this launcher so the export happens at each exec of `pi`; a direct `pig` or
+# `mise exec pig` is still the caller's business.
+#
+# PiG only: `pi-use pi` and `pi-use bolt` keep linking the real binary, because their
+# self-updaters classify an entrypoint that is not a symlink to that binary as unknown.
+# PiG's update path is mise, so a launcher costs it nothing.
+#
+# The binary comes from mise, never from a bare `pig` on PATH: PiG is mise-managed from
+# a pinned github:MichaelKinsy/PiG, so mise's answer IS PiG, while a PATH lookup could
+# hand back the other Go rewrite that ships as `pig` — the one with no extension system,
+# which would silently drop the safety stack.
+set -eu
+
+# `-C "$HOME"`: `mise which` answers for the CURRENT directory, so without it a
+# project-local mise.toml could hand back a `pig` that no `pi-use pig` ever validated.
+bin=
+if command -v mise >/dev/null 2>&1; then
+    bin=$(mise -C "$HOME" which pig 2>/dev/null || true)
+fi
+if [ -z "$bin" ]; then
+    # No mise on PATH (launchd, cron, a bare login shell). mise's shim is a real file
+    # that dispatches on argv[0], so it runs with no PATH at all.
+    bin=$HOME/.local/share/mise/shims/pig
+    [ -x "$bin" ] || {
+        echo "pi-pig: PiG is not installed — mise pin: github:MichaelKinsy/PiG (missing: $bin)" >&2
+        exit 1
+    }
+fi
+
+# Identity on every exec, not only at `pi-use pig` time: resolution happens here now, so
+# a mise config or install swap after the flip could otherwise put the other Go rewrite
+# (no extension system) behind `pi` with no error. Two probes, ~10ms, both branches.
+[ -x "$bin" ] || {
+    echo "pi-pig: PiG is not installed — mise pin: github:MichaelKinsy/PiG (missing: $bin)" >&2
+    exit 1
+}
+"$bin" version 2>/dev/null | grep -q '^upstream pi: [0-9]' || {
+    echo "pi-pig: $bin is not a usable PiG (no 'upstream pi:' line — not PiG, or a stale or untrusted mise install)" >&2
+    exit 1
+}
+
+PIG_USE_PI_DIRS=1
+export PIG_USE_PI_DIRS
+exec "$bin" "$@"
