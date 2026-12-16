@@ -1051,6 +1051,29 @@ else
         "nono is not on PATH (mise install; pin is github:nolabs-ai/nono)"
 fi
 
+# ── curl-impersonate (fetch_content's browser-TLS transport) ────────────────
+# pi-web-access' fetchContent.curl names the upstream wrapper `curl_chrome146`
+# (base/pi/.pi/web-search.json), and that name embeds the browser version: a
+# floating `latest` can rename the shim on the next `mise upgrade`, then every
+# direct fetch hard-fails with `fetchContent.curl command not found` and no
+# provider fallback runs. So this pin is exact like PiG's, and moving it means
+# renaming the JSON string in the same commit (README "Web search").
+_ci_table_block() {
+    _table_block '[tools."github:lexiforest/curl-impersonate"]'
+}
+check_has "mise: curl-impersonate is declared as a github table entry" \
+    '^\[tools\."github:lexiforest/curl-impersonate"\]$' "$MISE_CFG"
+check_has "mise: the curl-impersonate pin is an exact x.y.z" \
+    '^version[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"$' <(_ci_table_block)
+check_not "mise: the curl-impersonate pin never floats on latest" \
+    'latest' <(_ci_table_block)
+check "mise: the curl-impersonate entry holds exactly one key, the version pin" \
+    test "$(_ci_table_block | wc -l | tr -d ' ')" = 1
+# One owner: the 2026-12-16 trial's brew bottle is not part of the bundle — mise
+# installs curl-impersonate on every host, and a brew copy would be a second one.
+check_not "Brewfile-base: curl-impersonate never reappears (mise owns it)" \
+    'curl-impersonate' "$DOTFILES/os/macos/brew/.Brewfile-base"
+
 # gitleaks backs the publish guard (class c: a credential riding out inside a
 # `gh pr create --body`). The guard fails CLOSED when it cannot find a scanner, so
 # this declaration is what keeps every publish and web call from blocking — and the
@@ -1980,6 +2003,10 @@ allowed = set((ws.get('webSearch') or {}).get('allowedProviders') or [])
 if not {'brave', 'exa'} <= allowed:
     sys.stderr.write('webSearch.allowedProviders must allow brave and exa: %r\\n' % (sorted(allowed),))
     sys.exit(1)
+fc = ws.get('fetchContent') or {}
+if str(fc.get('curl', '')) != 'curl_chrome146':
+    sys.stderr.write('fetchContent.curl must be exactly curl_chrome146: %r\\n' % (fc.get('curl'),))
+    sys.exit(1)
 want = {'braveApiKey': '!~/bin/web-search-key BRAVE_SEARCH_API_KEY',
         'exaApiKey': '!~/bin/web-search-key EXA_SEARCH_API_KEY'}
 for field, accepted in want.items():
@@ -2017,6 +2044,20 @@ if ws.get('workflow') != 'none':
 # web-search.json (one stowed symlink — GOTCHAS) plus that range, not a base edit.
 check_not "pi: no firecrawl* fetch shim in web-search.json (Eyes shim, removed 2026-11-21)" \
     '[Ff]irecrawl' "$DOTFILES/base/pi/.pi/web-search.json"
+
+# The wrapper name and the mise pin move together, so assert the pairing on a host
+# that has the shim: `curl_chrome146` resolves to the mise shim (a brew copy would
+# mean two owners) and reports the pinned curl-impersonate version. CI installs no
+# mise, so a host without the shim skips rather than fails.
+if command -v curl_chrome146 >/dev/null 2>&1; then
+    _CI_PIN=$(_table_block '[tools."github:lexiforest/curl-impersonate"]' \
+        | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p')
+    check "pi: curl_chrome146 is the mise shim and matches the pinned curl-impersonate version" \
+        bash -c 'p=$(command -v curl_chrome146); [ -n "$1" ] && [[ $p == "$HOME/.local/share/mise/shims/"* ]] && curl_chrome146 --version 2>/dev/null | grep -q "curl-impersonate/$1"' _ "$_CI_PIN"
+else
+    _skip "pi: curl_chrome146 is the mise shim and matches the pinned curl-impersonate version" \
+        "curl_chrome146 not on PATH (mise install; pin is github:lexiforest/curl-impersonate)"
+fi
 
 # The getter that pin names: one key per call, for pi-web-access' `!command` credential
 # form (docs/AGENT-SAFETY.md §5). Static half here, behaviour on a sandboxed HOME below.

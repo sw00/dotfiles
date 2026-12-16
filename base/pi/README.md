@@ -348,6 +348,22 @@ its SSRF guard rejects a LAN `firecrawlBaseUrl` without `ssrf.allowRanges`, so t
 could reach no host. Re-entry needs a host-level override for `web-search.json` (it is one
 stowed symlink — GOTCHAS) plus `ssrf.allowRanges`, not a base edit.
 
+**Fetch runs through curl-impersonate.** `fetchContent.curl: "curl_chrome146"` makes
+pi-web-access' direct HTTP page fetch (the `fetch_content`, `web_search includeContent` and
+`source_check` paths) spawn the upstream wrapper instead of Node's fetch, so the request
+carries a browser TLS fingerprint and User-Agent. Measured on a 10-URL bot-protected corpus
+2026-12-16: Node fetch read 2/10 (its default User-Agent is `OpenAI File Downloader,
+XaiImageApiFetch/1.0`), curl_chrome146 read 3/10 (added Zillow). The tool is mise-owned
+(`github:lexiforest/curl-impersonate`, pinned 2.4.2 in `base/mise`), so its shims sit on
+PATH wherever mise's node does — the assumption pi already makes. A missing shim is a hard
+failure, not a fallback: every direct fetch returns `fetchContent.curl command not found`, so
+run `mise install` on a host after the pull and before a session needs a direct fetch
+(or `mise install github:lexiforest/curl-impersonate@2.4.2` beforehand). The wrapper name embeds the browser
+version, so the mise pin and this JSON string move together in one commit. The search APIs
+(Brave, Exa) and `auth`-profile fetches keep Node's fetch. wigolo was trialled as an MCP
+fetch fallback the same day (3/10 real plus 2 hollow challenge successes, ~1.4 GB of install
+and caches) and rejected.
+
 The search route's fallback covers named failure kinds only — `quota | transient | network |
 invalid-response | empty` (the last is a successful search with no results). A
 Brave `auth`, `credential`, `invalid-request`, `config` or `aborted` failure

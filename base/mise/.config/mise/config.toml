@@ -139,6 +139,18 @@ version = "0.9.0"
 [tools."github:nolabs-ai/nono"]
 version = "0.82.0"
 
+# curl-impersonate — browser-TLS curl behind pi-web-access' fetchContent.curl
+# (base/pi/.pi/web-search.json names its `curl_chrome146` wrapper). PINNED, not
+# `latest`, like PiG: the wrapper name embeds the browser version, so a floating
+# latest can rename the shim on `mise upgrade`, and every direct page fetch then
+# hard-fails with `fetchContent.curl command not found` — no Node-fetch fallback.
+# Moving the pin means renaming the JSON string in the same commit. The github
+# backend extracts the whole archive and shims every executable in it, so no
+# exe/bin option is needed (same as PiG); assets cover arm64-macos and
+# x86_64/aarch64 linux-gnu.
+[tools."github:lexiforest/curl-impersonate"]
+version = "2.4.2"
+
 # Uncomment when needed on a project:
 # go     = "latest"
 # rust   = "latest"

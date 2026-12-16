@@ -6,6 +6,9 @@
   "webSearch": {
     "allowedProviders": ["brave", "exa"]
   },
+  "fetchContent": {
+    "curl": "curl_chrome146"
+  },
   "braveApiKey": "!~/bin/web-search-key BRAVE_SEARCH_API_KEY",
   "exaApiKey": "!~/bin/web-search-key EXA_SEARCH_API_KEY",
   "workflow": "none",
