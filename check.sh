@@ -360,10 +360,10 @@ section "Stow integrity — macOS stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux pi sesh worktrunk
-check_stow "os/macos: brew gnupg" \
-    "$DOTFILES/os/macos" brew gnupg
+check_stow "os/macos: brew gnupg paseo" \
+    "$DOTFILES/os/macos" brew gnupg paseo
 
-stow_layer "$DOTFILES/os/macos" brew gnupg
+stow_layer "$DOTFILES/os/macos" brew gnupg paseo
 # No `fish` in this layer: hosts/mbpm3/fish held nothing but the retired work
 # tooling (2026-11-25), so the package went with it and mbpm3 now inherits base
 # fish alone. Stow errors with "does not contain package fish" if it is listed.
@@ -3679,8 +3679,9 @@ fi
 # owns is the daemon's config.json — the file the daemon reads its intent from
 # (listen address, allowed Host headers, provider toggles, agent profiles) and
 # writes back only on an explicit edit (`paseo daemon config set`, the app's
-# Settings panes), which is why it is stowed rather than templated.
-section "Paseo (host-local daemon config)"
+# Settings panes), which is why it is stowed rather than templated — plus the
+# desktop app's four settings in ~/Library/Application Support/Paseo.
+section "Paseo (daemon config + desktop settings)"
 
 # hosts/mbpm3, not base: daemon.listen is the machine's Tailscale name and
 # daemon.hostnames repeats it, so one shared copy would make a second host's
@@ -3699,6 +3700,28 @@ check "paseo: daemon config is valid JSON" \
 # machine's live sessions; the intent lives in config.json alone.
 check "paseo: only config.json is tracked from ~/.paseo" \
     bash -c 'test "$(git -C "$1" ls-files hosts/mbpm3/paseo)" = "hosts/mbpm3/paseo/.paseo/config.json"' \
+    _ "$DOTFILES"
+
+# Desktop-app settings (releaseChannel, notification sound, daemon
+# manageBuiltInDaemon/keepRunningAfterQuit). os/macos, not hosts/: no value is
+# per-machine and only the path is macOS-specific. Unlike the daemon config the
+# app writes this file via tempfile+rename with no realpath (0.21.5 app.asar,
+# desktop-settings.js), so an in-app toggle breaks the stow link — see the live
+# link check below and docs/GOTCHAS.md.
+_PASEO_DSK="$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
+
+check "paseo: desktop settings ship in os/macos (no per-machine values)" \
+    test -f "$_PASEO_DSK"
+
+check "paseo: desktop settings is valid JSON, schema version 1" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if d.get("version") == 1 else "unknown schema version")
+' "$_PASEO_DSK"
+
+check "paseo: only desktop-settings.json is tracked from ~/Library/Application Support/Paseo" \
+    bash -c 'test "$(git -C "$1" ls-files os/macos/paseo)" = "os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"' \
     _ "$DOTFILES"
 
 # `paseo daemon set-password` writes a bcrypt hash into 
@@ -3815,6 +3838,20 @@ else
         "no live paseo home on this host (CI)"
 fi
 
+# The desktop settings store has no realpath before its rename, so the first
+# in-app Settings toggle (or a new migration flag on app update) replaces this
+# link with a plain file. Accepted: fail here, copy the value into the repo file,
+# delete the plain file, restow.
+_PASEO_DSK_LIVE="$HOME/Library/Application Support/Paseo/desktop-settings.json"
+if [[ -e "$_PASEO_DSK_LIVE" || -L "$_PASEO_DSK_LIVE" ]]; then
+    check "paseo: live desktop-settings.json is still the stow link (app rename-wrote it?)" \
+        bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
+        _ "$_PASEO_DSK_LIVE" "$_PASEO_DSK"
+else
+    _skip "paseo: live desktop-settings.json is still the stow link (app rename-wrote it?)" \
+        "no live paseo desktop settings on this host (CI)"
+fi
+
 # bootstrap's stow preflight removes a plain file that conflicts with a stow
 # package. Paseo creates config.json on first launch, so on a host that ran the
 # app before this package landed, that `rm` would drop the live settings (listen,
@@ -3876,6 +3913,38 @@ check_full "bootstrap: _ensure_paseo_config backs up a differing live config" \
         # …and the preflight the migration serves is now green for this host.
         env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _stow_preflight" >/dev/null 2>&1 || exit 1
         exit 0' _ "$DOTFILES/bootstrap.sh"
+
+# Functional, through the real function: the second pair backs up differing
+# desktop-settings bytes and drops an identical copy. No preflight-abort half
+# here — the config.json E2E above already covers the fatal preflight, and that
+# wording is stow-version-specific.
+if command -v stow >/dev/null 2>&1; then
+    _PASEO_DSK_E2E=$(mktemp -d)
+    check_full "bootstrap: _ensure_paseo_config backs up differing desktop settings" bash -c '
+        d="$2"
+        live="$d/Library/Application Support/Paseo"
+        tracked="$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo"
+        mkdir -p "$tracked" "$live"
+        printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"stable\"}}" > "$tracked/desktop-settings.json"
+        sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
+        printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"live\"}}" > "$live/desktop-settings.json"
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        test ! -e "$live/desktop-settings.json" || exit 1
+        b=$(ls "$live"/desktop-settings.json.pre-dotfiles-* 2>/dev/null | head -1)
+        test -n "$b" || exit 1
+        grep -q "live" "$b" || exit 1
+        # …and the preflight it serves is green afterwards.
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _stow_preflight" >/dev/null 2>&1 || exit 1
+        # A byte-identical copy is dropped, not backed up again.
+        printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"stable\"}}" > "$live/desktop-settings.json"
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        test ! -e "$live/desktop-settings.json" || exit 1
+        test "$(ls "$live"/desktop-settings.json.pre-dotfiles-* | wc -l)" -eq 1 || exit 1
+        exit 0' _ "$DOTFILES/bootstrap.sh" "$_PASEO_DSK_E2E"
+    rm -rf "$_PASEO_DSK_E2E"
+else
+    _skip "bootstrap: _ensure_paseo_config backs up differing desktop settings" "stow not installed"
+fi
 
 # Claude Code reports turn/session events to the daemon through its hooks, but
 # only inside a Paseo terminal: PASEO_TERMINAL_ID is set there and nowhere else,

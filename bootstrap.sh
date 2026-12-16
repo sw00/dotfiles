@@ -422,31 +422,40 @@ migrate_app_trim() {
 }
 
 _ensure_paseo_config() {
-    # Paseo's desktop app writes ~/.paseo/config.json the first time it runs, so on
-    # a host that used the app BEFORE this repo shipped the package, stow_dir's
-    # plain-file preflight would `rm` the live settings — listen address, allowed
-    # Host headers, agent profiles, possibly a bcrypt password hash — and replace
-    # them with the tracked copy, silently. Keep the bytes: move the live file
-    # aside and say where it went. Idempotent: a stow link, an identical copy, or
-    # a host with no paseo package all fall straight through.
-    local live="$HOME/.paseo/config.json"
-    local tracked="$DOTFILES/hosts/$host/paseo/.paseo/config.json"
-    [[ -f "$tracked" ]] || return 0
-    [[ -f "$live" && ! -L "$live" ]] || return 0
-    if cmp -s "$live" "$tracked"; then
-        # Identical bytes: nothing can be lost, but a plain file is STILL a fatal
-        # _stow_preflight conflict, so drop it and let stow write the link.
-        rm -f "$live"
-        return 0
-    fi
-    local backup
-    backup="$live.pre-dotfiles-$(date +%Y%m%dT%H%M%S)"
-    if mv "$live" "$backup"; then
-        warn "paseo: live config differed from $tracked — moved to $backup"
-        warn "paseo: merge anything host-local from it into the tracked file, then commit that"
-    else
-        warn "paseo: could not move $live aside — stow will drop those bytes"
-    fi
+    # Paseo writes its config files on first launch, so on a host that used the
+    # app BEFORE this repo shipped the package, stow_dir's plain-file preflight
+    # would `rm` the live settings — listen address, allowed Host headers, agent
+    # profiles, possibly a bcrypt password hash — and replace them with the tracked
+    # copy, silently. Keep the bytes: move the live file aside and say where it
+    # went. Idempotent: a stow link, an identical copy, or a host with no tracked
+    # package all fall straight through.
+    #
+    # Two pairs: the daemon config (hosts/<host>/paseo) and the desktop app's own
+    # settings (os/macos/paseo). The app writes desktop-settings.json through
+    # tempfile+rename without resolving symlinks (0.21.5 bundle,
+    # desktop-settings.js), so after an in-app toggle the live path is a plain
+    # file again and this must move it aside instead of letting preflight abort.
+    local live tracked backup
+    while IFS='|' read -r live tracked; do
+        [[ -f "$tracked" ]] || continue
+        [[ -f "$live" && ! -L "$live" ]] || continue
+        if cmp -s "$live" "$tracked"; then
+            # Identical bytes: nothing can be lost, but a plain file is STILL a fatal
+            # _stow_preflight conflict, so drop it and let stow write the link.
+            rm -f "$live"
+            continue
+        fi
+        backup="$live.pre-dotfiles-$(date +%Y%m%dT%H%M%S)"
+        if mv "$live" "$backup"; then
+            warn "paseo: live ${live##*/} differed from $tracked — moved to $backup"
+            warn "paseo: merge anything host-local from it into the tracked file, then commit that"
+        else
+            warn "paseo: could not move $live aside — stow will drop those bytes"
+        fi
+    done <<EOF
+$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json
+$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json
+EOF
 }
 
 migrate_pi_settings_desync() {
