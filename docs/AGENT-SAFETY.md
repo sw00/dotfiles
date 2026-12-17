@@ -21,7 +21,7 @@ is the mapping it implies.
 
 | Rank | Class | Primary | Secondary | Residual (accepted) |
 |---|---|---|---|---|
-| b | secret exfiltration | L0 env hygiene; L3 secret-file rules; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L4 scans outbound web-tool inputs; L3's secret-file rules on `hypa_read`/`hypa_grep` | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); a symlink that points into `secrets/` (the gate resolves lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **a harness that is not pi carries none of L2–L4** (Claude Code under Paseo, measured 2026-11-21) |
+| b | secret exfiltration | L0 env hygiene; L3 secret-file rules; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L4 scans outbound web-tool inputs; L3's secret-file rules on `hypa_read`/`hypa_grep` | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); a symlink that points into `secrets/` (the gate resolves lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **harnesses other than pi carry only their own native guards**: Claude Code is configured in `base/claude` with an L2-equivalent `permissions.deny` for `secrets/` reads and an L3 cc-safety-net `PreToolUse` hook (settings shipped 2026-12; hook wrapper fixture-tested; the deny glob is not yet exercised in a live session; L4 stays pi-only), while other non-pi harnesses still carry none of L2–L4 (Claude Code under Paseo, measured 2026-11-21) |
 | c | credential in a published artifact | L4 publish guard | L1 pre-commit (this repo, staged files) | channels other than gh/glab/web tools |
 | e | irreversible remote ops | L3 rulebooks (deny) | — | ops no rulebook names |
 | a | infra mutation | L3 rulebooks (deny): the four official ones plus a LOCAL kubectl book, because the catalogue has none | — | argument-position false positives (§4); kubectl coverage is a hand-written destructive subset, not upstream's |
@@ -257,8 +257,12 @@ other side — literal CLI names anywhere in an argument list are classified.
 **Probe G — the personal store's shell-read surface, measured the hard way
 (2026-11-21).** Two pi sessions reviewing the same change each ran a repo-root search
 for the two key *names*; each walked into `secrets/env.fish` and printed both values into
-its transcript. The first was a Claude Code agent under Paseo, which carries none of
-L2–L4 at all; the second was an `oracle` subagent under pi, so the layers were attached
+its transcript. The first was a Claude Code agent under Paseo, which carried none of
+L2–L4 at all then — since 2026-12 `base/claude` configures an L2-equivalent
+`permissions.deny` for `secrets/` reads and an L3 cc-safety-net `PreToolUse` hook
+there (the deny glob is not yet exercised live; §1), while L4 stays pi-only and other
+non-pi harnesses still carry none;
+the second was an `oracle` subagent under pi, so the layers were attached
 and still did not stop it: L2's secret-path gate keys on a tool's `path` argument, and a
 repo-root search has no `secrets` path to match (§2.1a — the gate is lexical, by design),
 while L3 permits the shell read (probe E). Consequence: both keys are being rotated (an
@@ -451,6 +455,19 @@ This repo ships only pi-API extensions plus npm packages declared in pi settings
 and no PiG-only feature is used. Rollback is `pi-use pi` (or `pi-use bolt`): one
 symlink flip, no migration, no data conversion. Upgrades go through `agents-update`,
 which bumps the PiG pin with mise and names the `pi-smoke` pass it owes.
+
+### magpie — governed infrastructure, not a safety dependency
+
+magpie is the local model gateway and account/catalog owner, not a layer: it never
+denies a tool call, its redaction stays off, and §8's admission test does not apply to
+it. Its governance is a pin instead:
+
+- **Update posture.** `base/magpie/desired.json` + `magpie-apply` pin `noAutoUpdate` on
+  and the stable update channel. Updates are deliberate through `agents-update`; a
+  version move is paired with the `pi-smoke` pass like a harness change.
+- **Telemetry.** magpie has `stats-sent` rows and an install id. The same template pins
+  accounts discovery off and sessions read off; all `redact*` settings stay off
+  explicitly.
 
 ## 7. Naming rule
 

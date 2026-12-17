@@ -46,9 +46,18 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   or down"), and no provider has a fallback configured today. Because it keeps the
   model id the client asked for, `enabledModels` curation stays correct and the picker
   needs no change — the same guarantee the deleted `providerFallbacks` block gave.
-  Next action, in the magpie session: decide per-provider vs per-model, configure it,
-  then record the outcome in `base/pi/README.md` §Model selection. The harness facts any
-  such work depends on are in `docs/GOTCHAS.md` (`after_provider_response` never fires
+  Providers and exposed models now live in `base/magpie/desired.json` (applied by
+  `magpie-apply`; ownership map in `base/magpie/README.md`); fallbacks will join
+  them once one is declared. Next
+  action, in the magpie session: decide per-provider vs per-model, add the
+  `fallback` list to that provider in the template, run `magpie-apply`, then
+  record the outcome in `base/pi/README.md` §Model selection. Autostart is now
+  set by bootstrap per platform (`magpie autostart on` on macOS, `magpie daemon
+  install` on Linux/WSL), so the remaining work is the fallback decision, the
+  free-tier call, then the pi model flip. The template currently mirrors
+  the live providers' `hy4-flash-free` while check.sh's `-free` guard covers pi
+  only — settle that before pi routes through magpie. The harness facts any such
+  work depends on are in `docs/GOTCHAS.md` (`after_provider_response` never fires
   for a pre-stream HTTP error).
 
 ## Deferred — judgment, not blocked

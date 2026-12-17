@@ -1,0 +1,146 @@
+# magpie gateway config
+
+Tracked intent for the magpie gateway: which providers exist, which models they
+expose, their fallbacks, the settings that govern updates and redaction, and the
+two governance switches (accounts discovery, sessions read). `magpie-apply` (in
+`base/fish`) reads `desired.json` and drives the magpie CLI to match it.
+
+Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
+and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
+would put symlinks under a directory the app rewrites. `secrets/` sets the precedent
+for a tracked, non-stowed repo directory.
+
+## Ownership map (one writer per file)
+
+| owner | files |
+|---|---|
+| this template | providers, exposed models, fallbacks; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); later groups, search, plugins |
+| magpie | `~/.config/magpie/*` (its own data dir: providers, keys, live settings, accounts, catalog, usage, profiles), the library, library instructions blocks, skill folders |
+| bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux/WSL) |
+| nothing tracks these | skills, accounts and logins, quotas, usage, profiles, window, tray |
+
+magpie is an endpoint, never a writer of pi, Paseo or Claude model, settings,
+instructions or skills files. The one deliberate exception is MCP client entries
+for the capability router, which is deferred: magpie will own one `magpie`
+endpoint in each agent's host-local MCP list, while its instruction and skill
+libraries stay off and `~/.agents/skills` keeps owning skills.
+
+## Template schema
+
+A top-level object with a `providers` array (required; it may be empty when only
+`settings` and `governance` are declared), plus the optional `settings` and
+`governance` objects. In a provider entry `id` and `preset`
+are required; the rest are optional, enforced only when declared.
+
+| field | meaning |
+|---|---|
+| `id` | magpie's provider id |
+| `preset` | a `magpie presets` id |
+| `keyEnv` | name of a var in `secrets/env.fish`, used only when creating the provider |
+| `name` | display name |
+| `models` | exposed model list (non-empty list of strings), compared as a set |
+| `fallback` | non-empty list of `provider/model` refs |
+
+`settings` is an object of `magpie settings` keys, each with its declared JSON
+type; the only keys `magpie-apply` tracks are the ones in its type table.
+
+| setting | type | meaning |
+| `noAutoUpdate` | switch (bool) | true keeps magpie from updating itself on its own |
+| `updateChannel` | string | `stable` or `daily` |
+| `redact`, `redactPersonal`, `redactWordsAnyCase`, `redactWordsWhole`, `redactShape` | switch (bool) | request-text redaction; all off, and the stack claims no redaction |
+| `redactKinds` | object | redaction kinds map, `{}` = none |
+| `redactWords` | list | redaction word list, `[]` = none |
+
+`governance` is an object of two on/off strings.
+
+| key | meaning |
+| `accountsDiscovery` | whether magpie reads agents' sign-ins and serves them as subscriptions |
+| `sessionsRead` | whether magpie may read any agent's session history (`off` = none) |
+
+The template names env vars, never keys. Rotation is `magpie provider set <id> key=…`.
+
+## Apply rules
+
+- Partitive: touch only what the template declares, never remove anything. No
+  `provider rm`, no fallback clear; an explicit shorter `models` list DOES replace
+  (shrink) the exposed list, because `provider set <id> models=a,b` replaces the
+  whole list. A declared `models` or `fallback` must be a non-empty list:
+  `{"fallback": []}` can only mean "clear", and `models=` is not a clear — magpie
+  removes the field and resets the exposed list to the preset default (measured:
+  opencode-zen went 2 → 24 models). Either empty list is rejected before any
+  magpie call; omit the field to leave that live field alone.
+- Settings and governance are partitive the same way: only the keys the template
+  declares are read and set, so a provider-only template makes no settings call.
+  Settings go through `magpie settings set <key> <value>` — `on`/`off` for a
+  switch, bare text, JSON for an object or list — and are read back with the
+  read-only `magpie settings get <key> --json`. Governance goes through
+  `magpie accounts discovery <on|off>` and `magpie sessions read <on|off>`, read
+  back by the same command with no argument. No key reconciliation: apply never
+  compares or rotates live provider keys.
+- Every declared key and value type is validated before any magpie call: an
+  unknown setting name or governance key, or a value of the wrong type, exits 1
+  naming the key and never reaches the CLI.
+- `magpie-apply -n` prints what would change and makes no mutating magpie call
+  (one read-only `magpie data` query, plus one read-only query per declared
+  setting and governance key). Exit 1 on drift, 0 when converged.
+- Exit codes: 0 converged, 1 drift or error, 2 bad argument.
+- Keys are never printed. `keyEnv` resolves from the environment, else from
+  `secrets/env.fish`; a locked file exits 1 naming var and file.
+- Caveat: `magpie provider add <preset> <key>` passes the key in argv, so it shows
+  in `ps` for the life of the call.
+
+## Updates
+
+Auto-update is off in the template (`noAutoUpdate true`, `updateChannel stable`),
+so magpie updates itself only when a human asks. `agents-update` carries a
+`── magpie` section: it runs `magpie update` deliberately, prints the version
+before and after, and fails soft with a message when the update cannot run
+(offline). A magpie version move joins the `moved` list, so the same `pi-smoke.sh`
+and PROMPT-EVAL pass that pi owes fires for it too — the binary serves every
+request, so a moved binary is a new serving path. Bootstrap never forces
+`magpie update` (check.sh tombstones it).
+
+## Measured CLI facts (do not rediscover)
+
+- `magpie settings list [--json]` prints every setting with its current value,
+  default, type and closed set of choices. `magpie settings get <key> --json` is
+  typed (true/false, numbers, strings) and renders an empty object or list as
+  `null`; without `--json` a switch prints `on`/`off` and text arrives quoted.
+- `magpie settings set <key> <value>` takes `on`/`off` for a switch, a number,
+  text, a list as `a,b,c` or a JSON array, and JSON for an object; it checks the
+  value and saves it as the window does.
+- `magpie accounts discovery` with no argument prints one prose line ("account
+  discovery is on: …"); `magpie accounts discovery on|off` sets it.
+- `magpie sessions read` with no argument prints a header and one `on|off <agent>`
+  line per agent, `Not asked yet: no agent's sessions are read.` when none;
+  `magpie sessions read on|off [all|<agent>…]` sets it.
+- Measured governance state before apply (2026-12-16): `noAutoUpdate off`, `updateChannel ""`,
+  `updateEvery 360` (a check every 6h), accounts discovery on, no agent's sessions
+  read, every `redact*` setting off, `magpie gateway-key list` empty and
+  `~/.config/magpie/library` absent.
+- `magpie provider set <id> models=a,b` parses the comma list.
+- `magpie provider models <id> a,b` takes the comma string as ONE model id.
+- `magpie provider add <preset> <key>` picks the id itself and may merge a repeat
+  preset into another key instead of creating `<preset>-2`. `magpie-apply` re-reads
+  live state and stops with exit 1 if the id is absent.
+- `magpie provider add <id> preset=…` is rejected: `unknown field "preset"`.
+
+## Free-tier tension
+
+Both live providers expose `hy4-flash-free`, so the template mirrors live state.
+`check.sh`'s `-free` guard covers pi's shared-core config only, not magpie. That is
+the one open judgment call.
+
+## Extension point and autostart
+
+To move a new responsibility into magpie later, add its block to `desired.json` and
+teach `magpie-apply` that block — a new setting key also needs its type added to
+`magpie-apply`'s table before the template may declare it. Never stow magpie's own
+files.
+
+Bootstrap enforces autostart through magpie's own command, per platform: macOS
+runs `magpie autostart on` (the menu-bar app opens at login); Linux/WSL runs
+`magpie daemon install` (the headless systemd --user service). The two both
+serve port 3425, so they are never installed on the same host. The app owns its
+plist — bootstrap never stows one (`load_macos_launch_agents` deliberately skips
+plists outside `$DOTFILES`).

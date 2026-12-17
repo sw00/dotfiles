@@ -1,0 +1,500 @@
+# magpie-apply — apply the tracked magpie TEMPLATE (providers, settings and
+# governance) to magpie's own live state by driving the magpie CLI.
+#
+# Two files, on purpose:
+#   $DOTFILES/base/magpie/desired.json    tracked, INTENT only, never read by
+#                                         magpie (a non-stowed dir, like secrets/)
+#   ~/.config/magpie/providers.json       live, NOT stowed, NOT tracked, written
+#                                         by magpie
+# magpie owns its data dir: it rewrites providers.json and leaves `.bak` siblings
+# behind on every change. A stow symlink from the repo into base/magpie would put
+# those writes in a TRACKED file: `git status` dirty after any `magpie provider
+# add`, a commit made later sweeping up whatever magpie persisted (`.bak` files
+# included), and two hosts pulling the same branch fighting over the same bytes.
+# So the live file stays host-local and only magpie writes it; the repo tracks
+# intent in the template, and this command drives the CLI to make live match.
+#
+# Partitive: apply touches only what the template DECLARES, and it never removes
+# anything — no provider rm, no fallback clear, no model shrink except by an
+# explicit shorter `models` list. Providers live-only (in magpie, absent from the
+# template) are left alone. A declared `models` or `fallback` must be a non-empty
+# list: `fallback: []` can only mean "clear", and `models=` is NOT a clear —
+# magpie removes the field and resets the exposed list to the preset default
+# (measured: opencode-zen went 2 → 24 models). So the template check rejects an
+# empty list before any magpie call — drop the field to leave live models or
+# fallbacks alone, or list what it should have.
+#
+# Keys never live in the template: `keyEnv` names an env var, resolved from the
+# environment FIRST and else from $DOTFILES/secrets/env.fish (a git-crypt locked
+# store — the BINARY GITCRYPT magic header — is refused, never parsed; the file
+# is only read when a key is actually needed, so a locked repo still converges and
+# still dry-runs). A key is passed only when creating a provider:
+# `magpie provider add <preset> <key>`; an entry with no `keyEnv` (a keyless
+# preset like opencode-zen) is added as `magpie provider add <preset>`, and
+# secrets/env.fish is not read at all. That argv is briefly visible in `ps` on
+# this host — creation is the only place the key appears; rotation is
+# `magpie provider set <id> key=…` by hand. Nothing here prints a key, and the
+# tail reported from a failed magpie call has the key scrubbed out.
+#
+# Creation is not id-deterministic: `magpie provider add <preset> <key>` lets
+# magpie pick the id (opencode-go, then opencode-go-2; one sandbox run merged a
+# second key into the first provider). Apply verifies the declared id landed and
+# stops with what the live file does have, rather than guessing or renaming.
+#
+# Settings and governance are partitive the same way: only the keys the template
+# declares are read and set, so a provider-only template makes no settings call at
+# all. Settings go through `magpie settings set <key> <value>` (on|off for a switch,
+# text, a list as a,b,c or JSON, JSON for an object) and are read back with
+# `magpie settings get <key> --json`, which is typed and renders an empty object or
+# list as null. Governance is `magpie accounts discovery <on|off>` and
+# `magpie sessions read <on|off>`, read back by the same command with no argument.
+# Every declared key and value type is validated before any magpie call; keys not
+# in SETTING_TYPES / GOVERNANCE_KEYS are rejected rather than guessed at.
+#
+# `-n` prints the actions and makes no mutating magpie call (one read-only
+# `magpie data` query locates the live file, plus the read-only queries above for
+# whatever the template declares; no secrets read, so it works with a locked
+# store) — exit 1 when anything would change, 0 when live already matches.
+#
+# Usage: magpie-apply [-n|--dry-run]
+#   default    make live match the template: add absent providers, set drifted
+#              name/models/fallback, set drifted settings and governance keys
+#   -n         report the actions, touch nothing
+#              (exits 1 when anything would change, 0 when converged)
+# Exit: 0 converged, 1 drift (dry run) or an error, 2 bad argument. No `magpie`
+# on PATH is a bootstrap-safe no-op (message, exit 0).
+
+# The decisions and the CLI driving, kept as a helper with explicit paths so
+# check.sh can exercise it against throwaway files and a stub `magpie` prepended
+# to PATH instead of the real config dir. argv: template, dry (1/0). The live
+# file lives in magpie's own data dir, asked of the CLI once via `magpie data`
+# (so a magpie resolving elsewhere — WSL interop — still points at the right
+# file), and the repo holding secrets/ is derived from the template path.
+function __magpie_apply --argument-names template_path dry_flag
+    set -l py 'import json, os, re, subprocess, sys
+
+template_path, dry_flag = sys.argv[1:3]
+DRY = dry_flag == "1"
+SQ, DQ, BS = chr(39), chr(34), chr(92)
+
+def die(msg):
+    print("magpie-apply: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+def show(v):
+    s = json.dumps(v, ensure_ascii=False)
+    return s if len(s) <= 72 else s[:69] + "..."
+
+def find_repo(path):
+    # The template lives at $repo/base/magpie/desired.json, so the repo is in the
+    # path the wrapper already resolved; DOTFILES/HOME is only a fallback for a
+    # direct helper call from an unusual place.
+    tp = os.path.abspath(path)
+    tail = os.sep + os.path.join("base", "magpie", "desired.json")
+    if tp.endswith(tail):
+        return tp[:-len(tail)]
+    return os.environ.get("DOTFILES") or os.path.join(os.path.expanduser("~"), "dotfiles")
+
+secrets_path = os.path.join(find_repo(template_path), "secrets", "env.fish")
+
+def load_json(path, what):
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        die("cannot read the " + what + " (" + path + "): " + str(exc.strerror))
+    try:
+        raw = data.decode("utf-8")
+    except UnicodeDecodeError:
+        die("the " + what + " " + path + " is not valid UTF-8")
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        die("the " + what + " " + path + " is not valid JSON (line "
+            + str(exc.lineno) + ", col " + str(exc.colno) + ")")
+
+template = load_json(template_path, "template")
+if not isinstance(template, dict):
+    die("the template " + template_path + " is JSON but not an object"
+        + " — fix it in the repo and re-run (the template is the intent, so it is never guessed at)")
+providers = template.get("providers")
+if not isinstance(providers, list):
+    die("the template " + template_path + " has no `providers` list"
+        + " — fix it in the repo and re-run")
+seen_ids = set()
+for entry in providers:
+    if not isinstance(entry, dict):
+        die("the template " + template_path + " has a provider entry that is not an object: "
+            + show(entry))
+    for field in ("id", "preset"):
+        if not isinstance(entry.get(field), str) or not entry[field]:
+            die("the template " + template_path + " has a provider entry without a string `"
+                + field + "`: " + show(entry))
+    if entry["id"] in seen_ids:
+        die("the template " + template_path + " declares the provider id " + entry["id"]
+            + " twice — provider ids must be unique")
+    seen_ids.add(entry["id"])
+    if "name" in entry and not isinstance(entry["name"], str):
+        die("the template " + template_path + " provider " + entry["id"]
+            + " has a `name` that is not a string: " + show(entry["name"]))
+    if "keyEnv" in entry and not (isinstance(entry["keyEnv"], str)
+                                  and re.fullmatch(r"[A-Z][A-Z0-9_]*", entry["keyEnv"])):
+        die("the template " + template_path + " provider " + entry["id"]
+            + " has a `keyEnv` that is not an env var name (want [A-Z][A-Z0-9_]*): "
+            + show(entry["keyEnv"]))
+    for field in ("models", "fallback"):
+        if field in entry and not (isinstance(entry[field], list)
+                                   and all(isinstance(x, str) for x in entry[field])):
+            die("the template " + template_path + " provider " + entry["id"]
+                + " has a `" + field + "` that is not a list of strings: " + show(entry[field]))
+    if "fallback" in entry and not entry["fallback"]:
+        die("provider " + entry["id"] + ": the template declares an empty `fallback` —"
+            + " magpie-apply never clears a fallback; omit the field to leave fallbacks alone"
+            + " or list the refs it should have")
+    if "models" in entry and not entry["models"]:
+        die("provider " + entry["id"] + ": the template declares an empty `models` —"
+            + " magpie resets `models=` to the preset default instead of clearing;"
+            + " omit the field to leave the exposed models alone or list the models it should expose")
+
+SETTING_TYPES = {
+    "noAutoUpdate": bool, "updateChannel": str, "redact": bool,
+    "redactPersonal": bool, "redactKinds": dict, "redactWords": list,
+    "redactWordsAnyCase": bool, "redactWordsWhole": bool, "redactShape": bool,
+}
+GOVERNANCE_KEYS = ("accountsDiscovery", "sessionsRead")
+settings = template.get("settings", {})
+if not isinstance(settings, dict):
+    die("the template " + template_path + " has a `settings` that is not an object: "
+        + show(settings))
+for skey, sval in settings.items():
+    want_type = SETTING_TYPES.get(skey)
+    if want_type is None:
+        die("the template " + template_path + " declares the setting `" + skey
+            + "` which magpie-apply does not track (known: "
+            + ", ".join(sorted(SETTING_TYPES)) + ")")
+    if not isinstance(sval, want_type):
+        die("the template " + template_path + " declares setting " + skey
+            + " with the wrong type (want " + want_type.__name__ + "): " + show(sval))
+governance = template.get("governance", {})
+if not isinstance(governance, dict):
+    die("the template " + template_path + " has a `governance` that is not an object: "
+        + show(governance))
+for gkey, gval in governance.items():
+    if gkey not in GOVERNANCE_KEYS:
+        die("the template " + template_path + " declares the governance key `" + gkey
+            + "` which magpie-apply does not track (known: "
+            + ", ".join(GOVERNANCE_KEYS) + ")")
+    if gval not in ("on", "off"):
+        die("the template " + template_path + " declares governance " + gkey
+            + " as something other than an on/off string: " + show(gval))
+
+def read_live():
+    # Missing live file = zero providers (fresh host). A magpie-writable file is
+    # never rewritten here, so an unreadable one is reported, not repaired.
+    try:
+        with open(live_path, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        die("cannot read the live file (" + live_path + "): " + str(exc.strerror))
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        die("the live file " + live_path + " is unreadable (" + str(exc)
+            + ") — magpie owns it; fix or remove it, then re-run")
+    if not isinstance(obj, dict):
+        die("the live file " + live_path + " is not a JSON object — magpie owns it")
+    recs = obj.get("providers", [])
+    if not isinstance(recs, list):
+        die("the live file " + live_path + " has no `providers` list — magpie owns it")
+    return recs
+
+LIVE_FIELDS = (("name", str, "a string"), ("models", list, "a list"),
+               ("fallback", list, "a list"))
+
+def index(recs):
+    out = {}
+    for r in recs:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str):
+            continue
+        for field, typ, label in LIVE_FIELDS:
+            if field in r and not isinstance(r[field], typ):
+                die("the live file " + live_path + " provider " + r["id"] + " has a `"
+                    + field + "` that is not " + label + ": " + show(r[field]))
+        if "models" in r and not all(isinstance(x, str) for x in r["models"]):
+            # set() at the compare would raise a raw TypeError on an unhashable item.
+            die("the live file " + live_path + " provider " + r["id"] + " has a `models`"
+                + " with an item that is not a string: " + show(r["models"]))
+        out[r["id"]] = r
+    return out
+
+LINE = re.compile(r"^\s*set\s+-\w*x\w*\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$")
+
+def fish_value(s):
+    s = s.strip()
+    if len(s) < 2 or s[0] != s[-1] or s[0] not in (SQ, DQ):
+        return s
+    body, out, i = s[1:-1], [], 0
+    while i < len(body):
+        if body[i] == BS and i + 1 < len(body) and body[i + 1] in (SQ, DQ, BS):
+            i += 1
+        out.append(body[i])
+        i += 1
+    return "".join(out)
+
+_secrets = None
+
+def read_secrets(var):
+    # git-crypt stores ciphertext in the same path, readable as bytes: handing that
+    # to the parser would invent a bogus variable at best, so refuse it outright.
+    try:
+        with open(secrets_path, "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        die("no value for " + var + " in " + secrets_path + ": cannot read it ("
+            + str(exc.strerror) + ")")
+    if data[:10] == b"\x00GITCRYPT\x00":
+        die("no value for " + var + " in " + secrets_path
+            + ": it is git-crypt locked — unlock it first: git-crypt unlock")
+    out = {}
+    for line in data.decode("utf-8", "replace").splitlines():
+        m = LINE.match(line)
+        if m:
+            out[m.group(1)] = fish_value(m.group(2))
+    return out
+
+def resolve_key(entry):
+    var = entry.get("keyEnv")
+    if var is None:
+        return None
+    val = os.environ.get(var, "")
+    if val:
+        return val
+    global _secrets
+    if _secrets is None:
+        _secrets = read_secrets(var)
+    val = _secrets.get(var, "")
+    if val:
+        return val
+    die("no value for " + var + " (provider " + entry["id"] + "): not in the environment and no"
+        + " `set -gx " + var + " ...` line in " + secrets_path + " — add it and git-crypt it in")
+
+def tail(text):
+    lines = [l for l in text.strip().splitlines() if l.strip()]
+    return " / ".join(lines[-3:])[:300] if lines else ""
+
+def scrub(text, key):
+    # magpie should not echo a key, but a failure report is a bad place to learn
+    # that it does.
+    return text.replace(key, "<key>") if key else text
+
+def magpie(args, key=None):
+    try:
+        proc = subprocess.run(["magpie"] + args, capture_output=True, text=True)
+    except OSError as exc:
+        die("cannot run magpie (" + str(exc.strerror) + ") — is it on PATH?")
+    return proc.returncode, scrub(proc.stdout or "", key), scrub(proc.stderr or "", key)
+
+def failed(what, rc, err):
+    die("`magpie " + what + "` failed (exit " + str(rc) + ")"
+        + (": " + tail(err) if err.strip() else ""))
+
+def magpie_dir():
+    # magpie owns its data dir; ask the CLI instead of guessing from XDG_CONFIG_HOME.
+    rc, out, err = magpie(["data"])
+    if rc != 0:
+        failed("data", rc, err)
+    for line in out.splitlines():
+        if line.startswith("files:"):
+            d = line[len("files:"):].strip()
+            if d:
+                if not d.startswith("/"):
+                    die("`magpie data` reported a non-POSIX path (" + d + ") — the magpie on"
+                        + " PATH is resolving outside this OS (a Windows binary reached"
+                        + " through WSL interop?); put the native magpie first on PATH")
+                return d
+    die("`magpie data` printed no `files:` line"
+        + (": " + tail(err) if err.strip() else ""))
+
+live_path = os.path.join(magpie_dir(), "providers.json")
+
+changed = False
+
+def report(msg):
+    print("magpie-apply: " + msg)
+
+live = index(read_live())
+
+for entry in providers:
+    pid = entry["id"]
+    rec = live.get(pid)
+
+    if rec is None and DRY:
+        report(pid + " added")
+        changed = True
+        rec = {}
+    if rec is None:
+        key = resolve_key(entry)
+        add_what = "provider add " + entry["preset"] + (" <key>" if key else "")
+        rc, out, err = magpie(["provider", "add", entry["preset"]]
+                              + ([key] if key else []), key=key)
+        if rc != 0:
+            failed(add_what, rc, err)
+        live = index(read_live())
+        if pid not in live:
+            # shortcut: preset adds pick the id themselves; apply only verifies and
+            # stops. Upgrade to a rename step if magpie ever gains a provider
+            # rename/reorder command.
+            have = ", ".join(sorted(i for i in live if i)) or "no providers"
+            die(pid + " is still absent after `magpie " + add_what
+                + "` — magpie chose the id itself, so the live file now has: " + have
+                + "; rename the provider or the template id by hand")
+        report(pid + " added")
+        changed = True
+        rec = live[pid]
+
+    fields = []
+    drifted = []
+    if "name" in entry and rec.get("name") != entry["name"]:
+        fields.append("name=" + entry["name"])
+        drifted.append("name")
+    if "models" in entry and set(rec.get("models") or []) != set(entry["models"]):
+        fields.append("models=" + ",".join(entry["models"]))
+        drifted.append("models")
+    if drifted:
+        if not DRY:
+            rc, out, err = magpie(["provider", "set", pid] + fields)
+            if rc != 0:
+                failed("provider set " + pid + " " + " ".join(fields), rc, err)
+        report(pid + " " + ", ".join(drifted) + " updated")
+        changed = True
+
+    if "fallback" in entry and list(rec.get("fallback") or []) != entry["fallback"]:
+        if not DRY:
+            rc, out, err = magpie(["provider", "fallback", pid] + entry["fallback"])
+            if rc != 0:
+                failed("provider fallback " + pid + " " + " ".join(entry["fallback"]), rc, err)
+        report(pid + " fallback set")
+        changed = True
+
+def setting_value(v):
+    # What `magpie settings set` takes: on|off for a switch, the bare text, and
+    # JSON for an object or list.
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, str):
+        return v
+    return json.dumps(v, separators=(",", ":"))
+
+def read_setting(key):
+    # --json is typed (true/false, numbers, strings); without it a switch prints
+    # on/off and text arrives quoted, which cannot be told from a word.
+    rc, out, err = magpie(["settings", "get", key, "--json"])
+    if rc != 0:
+        failed("settings get " + key, rc, err)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        die("`magpie settings get " + key + " --json` did not print JSON: " + tail(out))
+
+for skey, want in settings.items():
+    cur = read_setting(skey)
+    # shortcut: --json renders an empty object or list as null, which is the only
+    # shape this template declares. Upgrade if a non-empty value ever needs the
+    # null-versus-empty distinction.
+    if cur is None and isinstance(want, (dict, list)):
+        cur = type(want)()
+    if cur == want:
+        continue
+    if not DRY:
+        rc, out, err = magpie(["settings", "set", skey, setting_value(want)])
+        if rc != 0:
+            failed("settings set " + skey + " " + setting_value(want), rc, err)
+    report("setting " + skey + " set to " + setting_value(want))
+    changed = True
+
+GOV_PROBE = {
+    "accountsDiscovery": ("accounts", "discovery"),
+    "sessionsRead": ("sessions", "read"),
+}
+
+def read_governance(key):
+    args = GOV_PROBE[key]
+    rc, out, err = magpie(list(args))
+    if rc != 0:
+        failed(" ".join(args), rc, err)
+    if key == "accountsDiscovery":
+        # one prose line: account discovery is on, then what it reads
+        m = re.search(r"discovery is (on|off)", out)
+        if not m:
+            die("`magpie accounts discovery` printed no on/off state: " + tail(out))
+        return m.group(1)
+    # `sessions read` prints one `on|off <agent>` line per agent; none read is off.
+    states = [m.group(1) for m in (re.match(r"\s*(on|off)\s+\S", l)
+                                   for l in out.splitlines()) if m]
+    if not states:
+        die("`magpie sessions read` listed no agent state: " + tail(out))
+    return "on" if "on" in states else "off"
+
+for gkey, want in governance.items():
+    if read_governance(gkey) == want:
+        continue
+    if not DRY:
+        # shortcut: sessions read is tracked as one on/off, not per agent — `on`
+        # enables the default agent set. Upgrade to per-agent keys if they diverge.
+        args = list(GOV_PROBE[gkey]) + [want]
+        rc, out, err = magpie(args)
+        if rc != 0:
+            failed(" ".join(args), rc, err)
+    report("governance " + gkey + " set to " + want)
+    changed = True
+
+if not changed:
+    print("magpie-apply: converged — live magpie state matches the template (providers.json: "
+          + live_path + ")")
+    sys.exit(0)
+if DRY:
+    print("magpie-apply: --dry-run — magpie left untouched (providers.json: " + live_path + ")")
+    sys.exit(1)
+sys.exit(0)
+'
+    command python3 -c "$py" "$template_path" "$dry_flag"
+end
+
+function magpie-apply --description 'Apply the tracked magpie template (providers, settings, governance) to the live magpie state'
+    set -l dry 0
+    for arg in $argv
+        switch $arg
+            case -n --dry-run
+                set dry 1
+            case -h --help
+                echo 'Usage: magpie-apply [-n|--dry-run]'
+                return 0
+            case '*'
+                echo "magpie-apply: unknown argument: $arg" >&2
+                return 2
+        end
+    end
+
+    set -l repo "$HOME/dotfiles"
+    set -q DOTFILES; and test -n "$DOTFILES"; and set repo "$DOTFILES"
+    set -l template "$repo/base/magpie/desired.json"
+
+    if not command -q magpie
+        echo 'magpie-apply: magpie not installed — skipping'
+        return 0
+    end
+
+    if not test -f "$template"
+        echo "magpie-apply: no template at $template" >&2
+        return 1
+    end
+
+    if not command -q python3
+        echo 'magpie-apply: python3 not found (needed for the JSON compare)' >&2
+        return 1
+    end
+
+    __magpie_apply "$template" "$dry"
+end

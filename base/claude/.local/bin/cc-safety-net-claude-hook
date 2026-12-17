@@ -1,0 +1,29 @@
+#!/bin/sh
+# Claude Code PreToolUse bridge to the repo-pinned cc-safety-net copy installed by
+# pi. Fails closed: a missing node or module exits 2 so Claude Code blocks the call.
+set -u
+
+module="$HOME/.pi/agent/npm/node_modules/cc-safety-net/dist/bin/cc-safety-net.js"
+node=""
+if [ -x "$HOME/.local/share/mise/shims/node" ]; then
+  node="$HOME/.local/share/mise/shims/node"
+elif node_path=$(command -v node 2>/dev/null); then
+  node="$node_path"
+fi
+
+if [ -z "$node" ]; then
+  echo "cc-safety-net-claude-hook: node not found (mise shim and PATH); blocking tool call" >&2
+  exit 2
+fi
+if [ ! -f "$module" ]; then
+  echo "cc-safety-net-claude-hook: pinned cc-safety-net missing at $module; blocking tool call" >&2
+  exit 2
+fi
+
+"$node" "$module" hook --coding-cli
+rc=$?
+if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+  exit "$rc"
+fi
+echo "cc-safety-net-claude-hook: guard exited $rc; blocking tool call" >&2
+exit 2

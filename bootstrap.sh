@@ -567,6 +567,91 @@ apply_pi_settings() {
     return 0
 }
 
+apply_magpie() {
+    # 2026-12 magpie apply hook (companion to apply_pi_settings).
+    # magpie's intent lives in base/magpie/desired.json and is applied by the
+    # fish function magpie-apply. magpie owns ~/.config/magpie and its live keys;
+    # base/magpie is deliberately NOT a stow package, and the template only
+    # references env vars that magpie-apply's Python reads from secrets/env.fish
+    # itself, only when a key is needed and not already in the environment.
+    # Non-interactive, no sudo, no scheduler — magpie reads providers.json at
+    # startup.
+    # No-op (never a failure) when the template, magpie, fish, or the fish
+    # function is missing, so bootstrap still works on a host without magpie.
+    local template="$DOTFILES/base/magpie/desired.json" bin
+
+    if [[ ! -f "$template" ]]; then
+        log "magpie: no desired.json template yet — skipping apply"
+        return 0
+    fi
+    if ! command -v magpie >/dev/null 2>&1; then
+        log "magpie: not installed — skipping magpie-apply"
+        return 0
+    fi
+    bin="$(command -v magpie)"
+    # WSL interop can resolve `magpie` to the Windows binary under /mnt/c; the
+    # applier would then get a native Windows data dir and re-add every provider.
+    if [[ "$bin" == /mnt/c/* || "$bin" == *"/WindowsApps/"* ]]; then
+        warn "magpie: magpie resolves to a Windows binary ($bin) — skipping magpie-apply"
+        return 0
+    fi
+    if ! command -v fish >/dev/null 2>&1; then
+        warn "magpie: fish not on PATH — skipping magpie-apply"
+        return 0
+    fi
+    if ! fish -c 'functions -q magpie-apply' >/dev/null 2>&1; then
+        log "magpie: magpie-apply not installed yet — skipping"
+        return 0
+    fi
+
+    log "magpie: syncing the live providers to the tracked template"
+    if ! fish -c 'magpie-apply'; then
+        warn "magpie-apply failed — run it by hand once the cause is clear"
+    fi
+    return 0
+}
+
+ensure_magpie_autostart() {
+    # 2026-12 magpie autostart hook (companion to apply_magpie).
+    # magpie owns its service: bootstrap injects only the intent through
+    # magpie's own command, never a stowed plist (load_macos_launch_agents skips
+    # plists outside $DOTFILES by design — app-written agents are foreign).
+    # The menu-bar app and the headless daemon both serve port 3425, so they
+    # must never be installed on the same host: macOS opens the app at login,
+    # Linux/WSL installs the systemd --user daemon.
+    # Never fails bootstrap; warns and leaves the rest to the next run.
+    local bin platform status
+    if ! bin="$(command -v magpie 2>/dev/null)"; then
+        log "magpie autostart: magpie not on PATH — skipping"
+        return 0
+    fi
+    platform="$(detect_platform)"
+    if [[ "$platform" == "macos" ]]; then
+        if ! magpie autostart on; then
+            warn "magpie autostart: 'magpie autostart on' failed — run it by hand"
+        fi
+        return 0
+    fi
+    # WSL interop can resolve `magpie` to the Windows binary under /mnt/c;
+    # installing the daemon from Linux would install a Windows-side service.
+    if [[ "$bin" == /mnt/c/* || "$bin" == *"/WindowsApps/"* ]]; then
+        warn "magpie autostart: magpie resolves to a Windows binary ($bin) — skipping daemon install"
+        return 0
+    fi
+    if ! magpie daemon install; then
+        warn "magpie daemon: install failed — run 'magpie daemon install' by hand"
+        return 0
+    fi
+    # status exits 0 even when the service is stopped, so key off its output.
+    status="$(magpie daemon status 2>&1 || true)"
+    if printf '%s' "$status" | grep -qi 'stopped'; then
+        if ! magpie daemon start; then
+            warn "magpie daemon: start failed — run 'magpie daemon start' by hand"
+        fi
+    fi
+    return 0
+}
+
 ensure_vscodium_extensions() {
     # Install VSCodium extensions from the canonical list used by all platforms.
     # macOS: called after brew bundle (which installs the VSCodium cask).
@@ -1442,6 +1527,8 @@ main() {
     ensure_bolt
     ensure_variant_default
     apply_pi_settings
+    apply_magpie
+    ensure_magpie_autostart
 
     if [[ "$platform" == "linux" ]]; then
         ensure_nerd_font

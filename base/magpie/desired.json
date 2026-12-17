@@ -1,0 +1,45 @@
+{
+  "providers": [
+    {
+      "id": "opencode-go",
+      "name": "OpenCode Work",
+      "preset": "opencode-go",
+      "keyEnv": "OPENCODE_WORK_API_KEY",
+      "models": [
+        "deepseek-v4.1-flash",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "hy4",
+        "hy4-flash-free"
+      ]
+    },
+    {
+      "id": "opencode-go-2",
+      "name": "OpenCode Personal",
+      "preset": "opencode-go",
+      "keyEnv": "OPENCODE_PERSONAL_API_KEY",
+      "models": [
+        "deepseek-v4.1-flash",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "hy4",
+        "hy4-flash-free"
+      ]
+    }
+  ],
+  "settings": {
+    "noAutoUpdate": true,
+    "updateChannel": "stable",
+    "redact": false,
+    "redactPersonal": false,
+    "redactKinds": {},
+    "redactWords": [],
+    "redactWordsAnyCase": false,
+    "redactWordsWhole": false,
+    "redactShape": false
+  },
+  "governance": {
+    "accountsDiscovery": "off",
+    "sessionsRead": "off"
+  }
+}

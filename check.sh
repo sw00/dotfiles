@@ -2384,6 +2384,12 @@ _repo_agents_words=$(wc -w < "$DOTFILES/AGENTS.md" | tr -d ' ')
 # docs/POLLING.md to keep the bullet to one line. 1200 -> 1251.
 check "repo AGENTS.md within its word budget ($_repo_agents_words/1251)" \
     test "$_repo_agents_words" -le 1251
+# The cross-layer stack contract is a separate doc so the always-on map stays under
+# budget: an unlinked doc goes unread (same rule as docs/WT.md).
+_STACK_DOC="$DOTFILES/docs/STACK.md"
+check "docs: STACK.md exists and is non-empty" test -s "$_STACK_DOC"
+check_has "AGENTS.md: points at docs/STACK.md" 'docs/STACK\.md' "$DOTFILES/AGENTS.md"
+check_not "docs: STACK.md cites no host-local plan" '\.pi/plans' "$_STACK_DOC"
 # =============================================================================
 section "Neovim smoke test"
 
@@ -2870,6 +2876,677 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     fi
 else
     _skip "pi-settings-apply: functional tests" "fish + python3 not both callable in this env"
+fi
+
+# ── magpie: tracked template vs magpie-owned live file ───────────────────────
+# magpie owns ~/.config/magpie — providers.json, logins.json, usage.jsonl, live
+# keys — and rewrites it on every change, leaving .bak siblings. So that dir is
+# never stowed. The repo tracks INTENT instead:
+#   base/magpie/desired.json   tracked, NOT a stow package (the secrets/
+#                              precedent), never read by magpie
+#   ~/.config/magpie/…         magpie-written, host-local, never tracked
+# magpie-apply (base/fish) drives the magpie CLI to make live match the template,
+# partitively: it never removes a provider, model or fallback. The template is
+# parsed here, never grepped, and NO check reads secrets/env.fish (git-crypt
+# locked; CI never unlocks) — the key cases run against a throwaway fixture repo.
+section "Magpie: tracked template vs magpie-owned live file"
+
+_MAGPIE_APPLY="$DOTFILES/base/fish/.config/fish/functions/magpie-apply.fish"
+_MAGPIE_TEMPLATE="$DOTFILES/base/magpie/desired.json"
+_MAGPIE_README="$DOTFILES/base/magpie/README.md"
+
+check "magpie: template exists in base/magpie" \
+    test -f "$_MAGPIE_TEMPLATE"
+check "magpie: README exists in base/magpie" \
+    test -f "$_MAGPIE_README"
+# Autostart is enforced by bootstrap through magpie's own command, never a stowed
+# plist (the app owns its service; the app and the daemon fight for port 3425).
+check_has "bootstrap: ensure_magpie_autostart defined" \
+    '^ensure_magpie_autostart\(\)' "$DOTFILES/bootstrap.sh"
+check "bootstrap: main calls ensure_magpie_autostart after apply_magpie" \
+    bash -c 'grep -qE "^[[:space:]]*apply_magpie$" "$1" &&
+        grep -A1 -E "^[[:space:]]*apply_magpie$" "$1" | grep -qE "^[[:space:]]*ensure_magpie_autostart$"' _ "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_magpie_autostart turns on the mac app autostart" \
+    'magpie autostart on' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_magpie_autostart installs the daemon on linux/wsl" \
+    'magpie daemon install' "$DOTFILES/bootstrap.sh"
+# Both hooks that run magpie must refuse a Windows-interop binary on WSL: the
+# applier would get a native data dir and re-add every provider, and daemon
+# install would install a Windows-side service. One guard per hook.
+check "bootstrap: both magpie hooks refuse a Windows-interop binary (WSL guard)" \
+    python3 -c '
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+n = sum(1 for l in lines
+        if l.lstrip().startswith('\''if [[ "$bin" =='\'')
+        and "/mnt/c/*" in l and "/WindowsApps/" in l)
+sys.exit(0 if n >= 2 else 1)' "$DOTFILES/bootstrap.sh"
+# README used to claim "no model shrink"; `provider set <id> models=a,b` replaces
+# the whole exposed list, so an explicit shorter list DOES shrink it.
+check_not "magpie: README drops the wrong 'no model shrink' claim (set replaces the list)" \
+    'no model shrink' "$_MAGPIE_README"
+# The recorded update posture: the template pins auto-update off and the stable
+# channel, bootstrap never forces an update, and `agents-update` runs it
+# deliberately (a version move joins the moved list, so pi-smoke fires).
+check_has "magpie: README records that magpie updates itself only when a human asks" \
+    'updates itself only when a human asks' "$_MAGPIE_README"
+check "magpie: README records the update posture (noAutoUpdate off-default, stable channel, deliberate agents-update)" \
+    bash -c 'for p in noAutoUpdate updateChannel agents-update; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_MAGPIE_README"
+check "magpie: README records the settings/governance schema and the CLI verbs" \
+    bash -c 'for p in "magpie settings set" "settings get" "accounts discovery" "sessions read" accountsDiscovery sessionsRead; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_MAGPIE_README"
+check_has "magpie: README records the endpoint/never-a-writer posture" \
+    'endpoint, never a writer' "$_MAGPIE_README"
+# Non-stowed is a claim about bootstrap, not about the file existing, so assert it
+# where stowing happens: base/magpie must stay out of BOTH explicit base package
+# lists (_sim_stow preflight, stow_dir real restow), and both lists must still be
+# there or the absence proves nothing.
+check "magpie: base/magpie is not a stow package (bootstrap's two base stow lists omit magpie)" \
+    bash -c 'pat="^[[:space:]]*(_sim_stow|stow_dir) \"\\\$DOTFILES/base\""
+        test "$(grep -cE -- "$pat" "$1")" -eq 2 || exit 1
+        ! grep -E -- "$pat" "$1" | grep -qw magpie' _ "$DOTFILES/bootstrap.sh"
+# Parsed, not grepped: what matters is the shape the applier needs (an object with
+# a non-empty providers list, each entry carrying non-empty string id + preset).
+check "magpie: template is an object with a non-empty providers list of {id, preset}" \
+    python3 -c '
+import json, sys
+t = json.load(open(sys.argv[1]))
+if not isinstance(t, dict):
+    sys.exit(1)
+ps = t.get("providers")
+if not isinstance(ps, list) or not ps:
+    sys.exit(1)
+for p in ps:
+    if not isinstance(p, dict):
+        sys.exit(1)
+    for f in ("id", "preset"):
+        if not isinstance(p.get(f), str) or not p[f]:
+            sys.exit(1)
+' "$_MAGPIE_TEMPLATE"
+# keyEnv names an env var, so it must BE a var name, and a literal `key` field has
+# no place in a tracked file at all.
+check "magpie: keyEnv is an env var NAME and no provider declares a key" \
+    python3 -c '
+import json, re, sys
+for p in json.load(open(sys.argv[1]))["providers"]:
+    if "key" in p:
+        sys.stderr.write("provider %s declares a `key` field\n" % p.get("id"))
+        sys.exit(1)
+    if "keyEnv" in p and not (isinstance(p["keyEnv"], str)
+                              and re.fullmatch(r"[A-Z][A-Z0-9_]*", p["keyEnv"])):
+        sys.stderr.write("provider %s keyEnv is not an env var name: %r\n"
+                         % (p.get("id"), p["keyEnv"]))
+        sys.exit(1)
+' "$_MAGPIE_TEMPLATE"
+# The template is tracked in a PUBLIC repo, so no string in it may look like a
+# credential: a pasted key would be in git history the moment it landed. A value
+# walk (the bail_free shape), not a grep — `keyEnv` is supposed to hold a var NAME,
+# and a grep cannot tell a name from a value.
+check "magpie: no value in the template looks like a credential (public repo)" \
+    python3 -c '
+import json, sys
+
+def bail_cred(v, where):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            bail_cred(x, where + "." + str(k))
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            bail_cred(x, where + "[" + str(i) + "]")
+    elif isinstance(v, str) and ("oc_sk_" in v or v.startswith("sk-") or len(v) > 80):
+        sys.stderr.write("credential-shaped value in the template at %s\n" % where)
+        sys.exit(1)
+
+bail_cred(json.load(open(sys.argv[1])), "desired.json")
+' "$_MAGPIE_TEMPLATE"
+# Settings and governance are tracked intent now: exact key sets with the declared
+# JSON types (magpie-apply's type table), and on/off governance strings. Parsed,
+# not grepped: a renamed or retyped key is a template error the applier rejects
+# before any magpie call, and the pin should go red here first. The credential walk
+# above covers the whole template, including the new settings/governance values.
+check "magpie: template settings declare exactly the tracked keys with the declared types" \
+    python3 -c '
+import json, sys
+want = {"noAutoUpdate": bool, "updateChannel": str, "redact": bool,
+        "redactPersonal": bool, "redactKinds": dict, "redactWords": list,
+        "redactWordsAnyCase": bool, "redactWordsWhole": bool,
+        "redactShape": bool}
+s = json.load(open(sys.argv[1])).get("settings")
+if not isinstance(s, dict):
+    sys.exit("settings is not an object: %r" % (s,))
+if set(s) != set(want):
+    sys.exit("settings keys differ from the tracked set: missing=%r extra=%r"
+             % (sorted(set(want) - set(s)), sorted(set(s) - set(want))))
+for k, typ in want.items():
+    if type(s[k]) is not typ:
+        sys.exit("setting %s has type %s (want %s)" % (k, type(s[k]).__name__, typ.__name__))
+if s["updateChannel"] not in ("stable", "daily"):
+    sys.exit("updateChannel is not one of stable/daily: %r" % (s["updateChannel"],))
+' "$_MAGPIE_TEMPLATE"
+check "magpie: template governance declares the two on/off keys with valid values" \
+    python3 -c '
+import json, sys
+want = ("accountsDiscovery", "sessionsRead")
+g = json.load(open(sys.argv[1])).get("governance")
+if not isinstance(g, dict):
+    sys.exit("governance is not an object: %r" % (g,))
+if set(g) != set(want):
+    sys.exit("governance keys differ from the tracked set: %r" % (sorted(g),))
+for k in want:
+    if g[k] not in ("on", "off"):
+        sys.exit("governance %s is not on/off: %r" % (k, g[k]))
+' "$_MAGPIE_TEMPLATE"
+# The baseline direct provider: no routing-group ids in models.json, and the
+# hy4-flash workaround row stays while PiG 0.9.0 implements pi 1.7.0 (which lists
+# only hy4-flash-free). `magpie pi default` removed magpie's whole provider entry
+# from models.json, so only the direct opencode-go row is asserted here.
+_MAGPIE_MODELS="$DOTFILES/base/pi/.pi/agent/models.json"
+check "pi models: models.json parses and carries no auto/* model id anywhere" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+bad = []
+def walk(v):
+    if isinstance(v, dict):
+        for x in v.values():
+            walk(x)
+    elif isinstance(v, list):
+        for x in v:
+            walk(x)
+    elif isinstance(v, str) and (v.startswith("auto/") or "/auto/" in v):
+        bad.append(v)
+walk(d)
+if bad:
+    sys.exit("auto/* model ids survive: %r" % (sorted(set(bad)),))
+' "$_MAGPIE_MODELS"
+check "pi models: direct opencode-go provider keeps the hy4-flash workaround row" \
+    python3 -c '
+import json, sys
+prov = json.load(open(sys.argv[1]))["providers"]
+models = (prov.get("opencode-go") or {}).get("models") or []
+ids = [m.get("id") for m in models]
+if "hy4-flash" not in ids:
+    sys.exit("opencode-go lost the hy4-flash workaround row (PiG 0.9.0 / pi 1.7.0 needs it): %r" % (ids,))
+' "$_MAGPIE_MODELS"
+
+check "magpie-apply: function exists in base/fish" test -f "$_MAGPIE_APPLY"
+if command -v fish >/dev/null 2>&1; then
+    check "magpie-apply: parses (fish -n)" fish -n "$_MAGPIE_APPLY"
+fi
+# base/fish's .gitignore is an allowlist, so a new own-file silently drops out of
+# the repo without this. `--no-index` is what makes it a real test: without it a
+# TRACKED file is never reported ignored, so the check passes even if the allowlist
+# line were deleted. `-v` exits 0 printing the negation line for an allowlisted
+# file not yet tracked; `-q` exits 1 for a non-ignored path in both cases.
+check "magpie-apply: the function file is not git-ignored" \
+    bash -c '! git -C "$1" check-ignore -q --no-index base/fish/.config/fish/functions/magpie-apply.fish' \
+    _ "$DOTFILES"
+
+# The stub `magpie` every behavioural case puts first on PATH. Logs one argv line
+# per call to $MAGPIE_STUB_LOG and rewrites <files dir>/providers.json the way the
+# real CLI does: `provider add` picks its own id (MAGPIE_STUB_ADD_ID overrides it —
+# the real id non-determinism), `provider set` applies the k=v fields, `provider
+# fallback` sets the array. The files dir is $MAGPIE_STUB_FILES_DIR when set, else
+# $XDG_CONFIG_HOME/magpie, and `magpie data` reports it unlogged (a read-only
+# query, not a call). No network, no real magpie.
+read -r -d '' _MAGPIE_STUB <<'PY' || true
+#!/usr/bin/env python3
+import json, os, sys
+
+args = sys.argv[1:]
+base = os.environ.get("MAGPIE_STUB_FILES_DIR") or os.path.join(
+    os.environ["XDG_CONFIG_HOME"], "magpie")
+if args == ["data"]:
+    print("files: " + base)
+    sys.exit(0)
+with open(os.environ["MAGPIE_STUB_LOG"], "a") as f:
+    f.write(" ".join(args) + "\n")
+live = os.path.join(base, "providers.json")
+settings_path = os.path.join(base, "_stub_settings.json")
+gov_path = os.path.join(base, "_stub_governance.json")
+
+SETTING_TYPES = {
+    "noAutoUpdate": bool, "updateChannel": str, "redact": bool,
+    "redactPersonal": bool, "redactKinds": dict, "redactWords": list,
+    "redactWordsAnyCase": bool, "redactWordsWhole": bool, "redactShape": bool,
+}
+# Measured defaults before any apply: auto-update on, empty channel, all redaction
+# off (empty object/list render as null under --json), discovery on, sessions off.
+SETTING_DEFAULTS = {
+    "noAutoUpdate": False, "updateChannel": "", "redact": False,
+    "redactPersonal": False, "redactKinds": None, "redactWords": None,
+    "redactWordsAnyCase": False, "redactWordsWhole": False, "redactShape": False,
+}
+GOV_DEFAULTS = {"accountsDiscovery": "on", "sessionsRead": "off"}
+
+
+def load_state(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except OSError:
+        return dict(default)
+
+
+def save_state(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(obj, f)
+
+
+def load():
+    try:
+        with open(live) as f:
+            return json.load(f)
+    except OSError:
+        return {"providers": []}
+
+
+def save(obj):
+    os.makedirs(os.path.dirname(live), exist_ok=True)
+    with open(live, "w") as f:
+        json.dump(obj, f)
+
+
+if args[:2] == ["provider", "add"]:
+    obj = load()
+    new_id = os.environ.get("MAGPIE_STUB_ADD_ID", args[2])
+    obj.setdefault("providers", []).append(
+        {"id": new_id, "preset": args[2], "name": new_id, "models": []})
+    save(obj)
+elif args[:2] == ["provider", "set"]:
+    obj = load()
+    fields = dict(a.split("=", 1) for a in args[3:])
+    for r in obj.get("providers", []):
+        if r.get("id") == args[2]:
+            if "name" in fields:
+                r["name"] = fields["name"]
+            if "models" in fields:
+                r["models"] = fields["models"].split(",")
+    save(obj)
+elif args[:2] == ["provider", "fallback"]:
+    obj = load()
+    for r in obj.get("providers", []):
+        if r.get("id") == args[2]:
+            r["fallback"] = args[3:]
+    save(obj)
+elif args[:2] == ["settings", "get"]:
+    state = load_state(settings_path, SETTING_DEFAULTS)
+    key = args[2]
+    val = state.get(key, SETTING_DEFAULTS.get(key))
+    if "--json" in args[3:]:
+        print("null" if val is None else json.dumps(val))
+    elif isinstance(val, bool):
+        print("on" if val else "off")
+    else:
+        print(val if isinstance(val, str) else json.dumps(val))
+elif args[:2] == ["settings", "set"]:
+    state = load_state(settings_path, SETTING_DEFAULTS)
+    key, raw = args[2], args[3]
+    typ = SETTING_TYPES.get(key)
+    if typ is bool:
+        val = raw in ("on", "true", "1")
+    elif typ in (dict, list):
+        try:
+            val = json.loads(raw)
+        except json.JSONDecodeError:
+            val = raw.split(",") if typ is list else {}
+    else:
+        val = raw
+    state[key] = val
+    save_state(settings_path, state)
+elif args[:2] == ["accounts", "discovery"]:
+    gov = load_state(gov_path, GOV_DEFAULTS)
+    if len(args) >= 3:
+        gov["accountsDiscovery"] = args[2]
+        save_state(gov_path, gov)
+    else:
+        print("account discovery is " + gov.get("accountsDiscovery", "off")
+              + ": reads local agents' sign-ins as subscriptions")
+elif args[:2] == ["sessions", "read"]:
+    gov = load_state(gov_path, GOV_DEFAULTS)
+    if len(args) >= 3:
+        gov["sessionsRead"] = args[2]
+        save_state(gov_path, gov)
+    else:
+        print("sessions read:")
+        print(gov.get("sessionsRead", "off") + " pi")
+sys.exit(0)
+PY
+
+# Every behavioural case below runs in a sandbox from these helpers: a throwaway
+# repo (base/magpie/desired.json + secrets/env.fish), a throwaway
+# XDG_CONFIG_HOME and the stub magpie above first on PATH, so neither the real
+# config dir nor the real git-crypt store is ever touched. Both are exported
+# because each check runs in its own `bash -c` child. argv: template JSON, live
+# providers.json ("" = absent), secrets line ("" = no env.fish), optional stub
+# settings state JSON and governance state JSON. Prints the dir; the caller traps
+# the cleanup (a trap set inside `$(...)` fires on its return).
+_magpie_sandbox() {
+    local d; d=$(mktemp -d) || return 1
+    mkdir -p "$d/bin" "$d/repo/base/magpie" "$d/repo/secrets" "$d/cfg/magpie"
+    printf '%s' "$_MAGPIE_STUB" > "$d/bin/magpie"; chmod +x "$d/bin/magpie"
+    printf '%s' "$1" > "$d/repo/base/magpie/desired.json"
+    [ -n "$2" ] && printf '%s' "$2" > "$d/cfg/magpie/providers.json"
+    [ -n "$3" ] && printf '%s\n' "$3" > "$d/repo/secrets/env.fish"
+    [ -n "$4" ] && printf '%s' "$4" > "$d/cfg/magpie/_stub_settings.json"
+    [ -n "$5" ] && printf '%s' "$5" > "$d/cfg/magpie/_stub_governance.json"
+    printf '%s\n' "$d"
+}
+# Run magpie-apply inside a sandbox. argv: sandbox dir, function path, an extra
+# `env` argument ("" for none, e.g. MAGPIE_STUB_ADD_ID=… or -u VAR), then the
+# args for magpie-apply. `fish --no-config` because the user's config rewrites PATH
+# and would put the real magpie back in front of the stub.
+_magpie_run() {
+    local d="$1" f="$2" x="$3"; shift 3
+    # split the extra env argv on whitespace: `env "-u VAR"` is ONE argument to
+    # BSD env and unsets nothing, so an ambient VAR would leak into the check.
+    local -a extra=()
+    [ -n "$x" ] && read -r -a extra <<< "$x"
+    env "${extra[@]}" XDG_CONFIG_HOME="$d/cfg" DOTFILES="$d/repo" \
+        MAGPIE_STUB_LOG="$d/calls" \
+        fish --no-config -c "set -gx PATH \"$d/bin\" \$PATH; \
+            if not test (command -s magpie) = \"$d/bin/magpie\"; \
+                echo 'magpie-apply test harness: resolved magpie is not the stub: '(command -s magpie) >&2; \
+                exit 99; \
+            end; \
+            source \"$f\"; magpie-apply $*"
+}
+export -f _magpie_sandbox _magpie_run
+export _MAGPIE_STUB
+
+if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    # The whole functional group is gated. $1 is the function path; the sandbox
+    # and the fish invocation come from the exported helpers above.
+    if _full; then
+    check "magpie-apply: a converged live file (models reordered) exits 0 and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3","hy4"],"fallback":["opencode-go-2/hy4"]}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"OpenCode Work","preset":"opencode-go","models":["hy4","glm-5.3"],"fallback":["opencode-go-2/hy4"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # "only the drifted fields" is the property: name drift alone sends name=, model
+    # drift alone sends models=, and both go in ONE `provider set` call.
+    check "magpie-apply: drift sends one provider set carrying only the drifted fields" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":["glm-5.3","hy4"]}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"Old","preset":"opencode-go","models":["hy4","glm-5.3"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider set opencode-go name=Work" "$d/calls" || exit 1
+            printf "%s" '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":["hy4"]}]}'\'' > "$d/cfg/magpie/providers.json"
+            rm -f "$d/calls"
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider set opencode-go models=glm-5.3,hy4" "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a declared fallback absent from live gets one provider fallback call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","fallback":["opencode-go-2/glm-5.3"]}]}'\'' '\''{"providers":[{"id":"opencode-go","preset":"opencode-go"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider fallback opencode-go opencode-go-2/glm-5.3" "$d/calls"' _ "$_MAGPIE_APPLY"
+    # Behavioural proof of "never prints a key": the key must reach the CLI (the log
+    # line proves the fixture was not vacuous) and be absent from output.
+    check "magpie-apply: an absent provider is added with the key from env.fish, and no output prints it" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY"}]}'\'' "" '\''set -gx OPENCODE_WORK_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1) || exit 1
+            case "$out" in *sk-LEAKCANARY-9f3a*) exit 1;; esac
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a" "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A keyless preset (opencode-zen) declares no keyEnv: apply adds it with no key
+    # argument and must not read secrets/env.fish at all (the locked fixture proves it).
+    check "magpie-apply: an absent keyless provider is added with no key and env.fish is not read" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-zen","preset":"opencode-zen"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            printf '\''\0GITCRYPT\0\n'\'' > "$d/repo/secrets/env.fish"
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider add opencode-zen" "$d/calls" || exit 1
+            grep -q '\''"id": "opencode-zen"'\'' "$d/cfg/magpie/providers.json" || exit 1' _ "$_MAGPIE_APPLY"
+    # The live file comes from `magpie data`, not from XDG_CONFIG_HOME: a magpie
+    # resolving to another data dir (WSL interop) must still be applied where it reads.
+    check "magpie-apply: the live file is magpie's data dir, not XDG_CONFIG_HOME" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY"}]}'\'' "" '\''set -gx OPENCODE_WORK_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "MAGPIE_STUB_FILES_DIR=$d/alt/magpie" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a" "$d/calls" || exit 1
+            grep -q "opencode-go" "$d/alt/magpie/providers.json" || exit 1
+            test ! -e "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an absent provider with no key fails, names the env var, and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_MISSING_API_KEY"}]}'\'' "" '\''set -gx SOME_OTHER_VAR "x"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *OPENCODE_MISSING_API_KEY*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # -n is the promote worklist: its exit code must predict "apply would change
+    # something" while writing nothing and making no mutating magpie call.
+    check "magpie-apply: -n on drift exits 1, makes no mutating magpie call, leaves the live file byte-identical" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":["glm-5.3","hy4"]}]}'\'' '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":["hy4"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            h=$(shasum "$d/cfg/magpie/providers.json")
+            _magpie_run "$d" "$1" "" -n >/dev/null 2>&1
+            test $? -eq 1 || exit 1
+            test ! -s "$d/calls" || exit 1
+            test "$(shasum "$d/cfg/magpie/providers.json")" = "$h"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: -n on a converged live file exits 0" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3","hy4"]}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"OpenCode Work","preset":"opencode-go","models":["hy4","glm-5.3"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" -n >/dev/null 2>&1 || exit 1
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # Measured: a preset repeat can land under another id (or merge into an existing
+    # provider), so apply must verify the declared id landed and stop.
+    check "magpie-apply: a provider add that does not create the declared id exits 1" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY"}]}'\'' "" '\''set -gx OPENCODE_WORK_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "MAGPIE_STUB_ADD_ID=opencode-go-99" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"still absent"*) ;; *) exit 1;; esac
+            case "$out" in *opencode-go-99*) ;; *) exit 1;; esac
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1' _ "$_MAGPIE_APPLY"
+    # A duplicate id would make the template ambiguous (two entries driving one live
+    # record), so validation rejects it before any magpie call.
+    check "magpie-apply: a template with duplicate provider ids exits 1, names the id, and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go"},{"id":"opencode-go","preset":"opencode-go","name":"Second"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*opencode-go*) ;; *) exit 1;; esac
+            case "$out" in *twice*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A live field of the wrong type is reported as a magpie-apply error, not a raw
+    # Python traceback, and the message names the file, provider id and field.
+    check "magpie-apply: a live provider field with the wrong type exits 1 naming file, id and field" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":["glm-5.3"]}]}'\'' '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":7}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*providers.json*opencode-go*models*) ;; *) exit 1;; esac
+            case "$out" in *Traceback*) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # The list itself is checked, but an item that is not a string would still reach
+    # set() at the compare and raise a raw TypeError, so index() must reject it.
+    check "magpie-apply: a live models item that is not a string exits 1 naming file, id and field" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":["glm-5.3"]}]}'\'' '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","models":[{"id":"x"}]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*providers.json*opencode-go*models*) ;; *) exit 1;; esac
+            case "$out" in *Traceback*) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A git-crypt locked store is refused, and the error names the var AND the file
+    # the var should be in (the locked bytes are never parsed).
+    check "magpie-apply: a git-crypt locked env.fish exits 1 naming the var and the file, makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_LOCKED_API_KEY"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            printf "\000GITCRYPT\000ciphertext" > "$d/repo/secrets/env.fish"
+            out=$(_magpie_run "$d" "$1" "-u OPENCODE_LOCKED_API_KEY" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *OPENCODE_LOCKED_API_KEY*"$d/repo/secrets/env.fish"*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A declared `fallback: []` can only ever mean "clear", which apply refuses, so the
+    # template check rejects it up front — before the `provider set` that name drift
+    # would otherwise send first.
+    check "magpie-apply: a template with an empty fallback exits 1 naming the provider and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","fallback":[]}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"Live","preset":"opencode-go","fallback":["opencode-go-2/hy4"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*opencode-go*"never clears a fallback"*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A declared `models: []` is refused for the same class of reason, measured: magpie
+    # resets `models=` to the preset default (opencode-zen 2 → 24 models) instead of
+    # clearing, so a "converged" compare would silently widen the exposed list.
+    check "magpie-apply: a template with an empty models list exits 1 naming the provider and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":[]}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"Live","preset":"opencode-go","models":["glm-5.3"]}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*opencode-go*"declares an empty"*) ;; *) exit 1;; esac
+            case "$out" in *"preset default"*"omit the field"*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # -n is the promote worklist, so an absent provider must show the whole work a
+    # real run would do: the add plus the name, models and fallback actions.
+    check "magpie-apply: -n on an absent provider reports the add plus name, models and fallback drift" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":["hy4"],"fallback":["opencode-go-2/hy4"]}]}'\'' '\''{"providers":[]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" -n 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"opencode-go added"*) ;; *) exit 1;; esac
+            case "$out" in *"opencode-go name, models updated"*) ;; *) exit 1;; esac
+            case "$out" in *"opencode-go fallback set"*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # A `magpie data` path that is not an absolute POSIX path means the magpie on
+    # PATH is resolving outside this OS (the Windows binary through WSL interop):
+    # Python treats `C:\...` as relative and would re-add every provider each run.
+    check "magpie-apply: a non-POSIX data dir from magpie data exits 1 and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            cd "$d"
+            out=$(_magpie_run "$d" "$1" '\''MAGPIE_STUB_FILES_DIR=C:\Users\me\AppData\magpie'\'' 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *magpie-apply:*non-POSIX*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # keyEnv names an env var, so a present-but-malformed value (including the
+    # empty string, which used to mean keyless) is a template error caught before
+    # any magpie call; keyless means the field is absent.
+    check "magpie-apply: a malformed or empty keyEnv exits 1 naming the provider and makes no mutating magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"lower-case"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*opencode-go*keyEnv*lower-case*) ;; *) exit 1;; esac
+            test ! -s "$d/calls" || exit 1
+            printf "%s" '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":""}]}'\'' > "$d/repo/base/magpie/desired.json"
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*opencode-go*keyEnv*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    # Settings and governance are partitive: a converged template exits 0 making no
+    # mutating call, and the read-only probes it did make prove the compare ran.
+    check "magpie-apply: a converged settings/governance template exits 0 and makes no mutating call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":["glm-5.3","hy4"]}],"settings":{"noAutoUpdate":true,"updateChannel":"stable","redact":false,"redactPersonal":false,"redactKinds":{},"redactWords":[],"redactWordsAnyCase":false,"redactWordsWhole":false,"redactShape":false},"governance":{"accountsDiscovery":"off","sessionsRead":"off"}}'\'' '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","models":["hy4","glm-5.3"]}]}'\'' "" '\''{"noAutoUpdate":true,"updateChannel":"stable","redact":false,"redactPersonal":false,"redactKinds":{},"redactWords":[],"redactWordsAnyCase":false,"redactWordsWhole":false,"redactShape":false}'\'' '\''{"accountsDiscovery":"off","sessionsRead":"off"}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            grep -qx "settings get noAutoUpdate --json" "$d/calls" || exit 1
+            grep -qx "accounts discovery" "$d/calls" || exit 1
+            test -z "$(grep -vE '\''^(settings get [A-Za-z]+ --json|accounts discovery|sessions read)$'\'' "$d/calls")"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: settings/governance drift sends settings set (on/off, empty JSON) and governance off" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"noAutoUpdate":false,"updateChannel":"stable","redact":true,"redactPersonal":false,"redactKinds":{},"redactWords":[],"redactWordsAnyCase":false,"redactWordsWhole":true,"redactShape":false},"governance":{"accountsDiscovery":"off","sessionsRead":"off"}}'\'' "" "" '\''{"noAutoUpdate":true,"updateChannel":"daily","redact":false,"redactPersonal":true,"redactKinds":{"email":true},"redactWords":["x"],"redactWordsAnyCase":false,"redactWordsWhole":false,"redactShape":false}'\'' '\''{"accountsDiscovery":"on","sessionsRead":"on"}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            for want in \
+                "settings set noAutoUpdate off" \
+                "settings set updateChannel stable" \
+                "settings set redact on" \
+                "settings set redactPersonal off" \
+                "settings set redactKinds {}" \
+                "settings set redactWords []" \
+                "settings set redactWordsWhole on" \
+                "accounts discovery off" \
+                "sessions read off"; do
+                grep -qxF -- "$want" "$d/calls" || exit 1
+            done
+            test "$(grep -cE '\''^(settings set|accounts discovery (on|off)|sessions read (on|off))'\'' "$d/calls")" -eq 9' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: non-empty object/list settings values are sent as compact JSON" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"redactKinds":{"pii":true},"redactWords":["alpha","beta"]}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            grep -qxF -- '\''settings set redactKinds {"pii":true}'\'' "$d/calls" || exit 1
+            grep -qxF -- '\''settings set redactWords ["alpha","beta"]'\'' "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: -n reports settings/governance drift, exits 1, and makes only read-only calls" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"noAutoUpdate":false},"governance":{"accountsDiscovery":"off"}}'\'' "" "" '\''{"noAutoUpdate":true}'\'' '\''{"accountsDiscovery":"on"}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            h1=$(shasum "$d/cfg/magpie/_stub_settings.json")
+            h2=$(shasum "$d/cfg/magpie/_stub_governance.json")
+            out=$(_magpie_run "$d" "$1" "" -n 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"setting noAutoUpdate set to off"*) ;; *) exit 1;; esac
+            case "$out" in *"governance accountsDiscovery set to off"*) ;; *) exit 1;; esac
+            grep -qx "settings get noAutoUpdate --json" "$d/calls" || exit 1
+            grep -qx "accounts discovery" "$d/calls" || exit 1
+            test -z "$(grep -vE '\''^(settings get [A-Za-z]+ --json|accounts discovery|sessions read)$'\'' "$d/calls")" || exit 1
+            test "$(shasum "$d/cfg/magpie/_stub_settings.json")" = "$h1" || exit 1
+            test "$(shasum "$d/cfg/magpie/_stub_governance.json")" = "$h2"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an untracked setting key exits 1 naming it and makes no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"bogusSetting":true}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*bogusSetting*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a setting value of the wrong type exits 1 naming the key and makes no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"noAutoUpdate":"on"}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*noAutoUpdate*wrong*type*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an untracked governance key exits 1 naming it and makes no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"governance":{"bogusGov":"off"}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*bogusGov*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a governance value other than on/off exits 1 naming it and makes no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"governance":{"accountsDiscovery":"maybe"}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*accountsDiscovery*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a provider-only template makes no settings or governance call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go"}]}'\'' '\''{"providers":[{"id":"opencode-go","name":"Old","preset":"opencode-go"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider set opencode-go name=Work" "$d/calls" || exit 1
+            ! grep -qE '\''^(settings|accounts|sessions)'\'' "$d/calls"' _ "$_MAGPIE_APPLY"
+    else
+        _defer 28
+    fi
+else
+    _skip "magpie-apply: functional tests" "fish + python3 not both callable in this env"
+fi
+
+# Host-dependent, and local: `magpie presets` is a static list (no network). Apply
+# itself is NEVER run here — it writes the real config dir and needs keys.
+if command -v magpie >/dev/null 2>&1; then
+    check "magpie: every template preset appears in the CLI's preset list" \
+        python3 -c '
+import json, subprocess, sys
+out = subprocess.run(["magpie", "presets"], capture_output=True, text=True).stdout.split()
+missing = [p["preset"] for p in json.load(open(sys.argv[1]))["providers"]
+           if p["preset"] not in out]
+if missing:
+    sys.stderr.write("presets absent from `magpie presets`: " + ", ".join(missing) + "\n")
+    sys.exit(1)
+' "$_MAGPIE_TEMPLATE"
+else
+    _skip "magpie: every template preset appears in the CLI's preset list" \
+        "no magpie on PATH on this host (CI)"
 fi
 
 # ── repo-list ────────────────────────────────────────────────────────────────
@@ -3695,6 +4372,29 @@ check "paseo: daemon config ships in hosts/mbpm3 (tailnet listen is per-machine)
 check "paseo: daemon config is valid JSON" \
     python3 -m json.tool "$_PASEO_CFG"
 
+# The agent profile picks the harness and thinking effort, not the model: pi's
+# template owns model intent (docs/STACK.md), and the bundled schema marks
+# agentProfiles[].model optional (app.asar, measured 2026-12).
+check "paseo: agentProfiles carry no model field (pi template owns model intent)" \
+    python3 -c '
+import json, sys
+profiles = (json.load(open(sys.argv[1])).get("daemon") or {}).get("agentProfiles") or []
+if not profiles:
+    sys.exit("no daemon.agentProfiles entries")
+bad = [p.get("id") for p in profiles if "model" in p]
+if bad:
+    sys.exit("agentProfiles declare a model: %r" % (bad,))
+' "$_PASEO_CFG"
+check "paseo: agentProfiles keep provider pi and thinkingOptionId high" \
+    python3 -c '
+import json, sys
+profiles = (json.load(open(sys.argv[1])).get("daemon") or {}).get("agentProfiles") or []
+if not any(p.get("provider") == "pi" and p.get("thinkingOptionId") == "high"
+           for p in profiles):
+    sys.exit("no agentProfile with provider=pi thinkingOptionId=high: %r"
+             % ([{k: p.get(k) for k in ("provider", "thinkingOptionId")} for p in profiles],))
+' "$_PASEO_CFG"
+
 # Every other file in ~/.paseo is runtime state (agents/, projects/, schedules/,
 # worktrees/, logs, pid, credential keys). Tracking one of those would commit a
 # machine's live sessions; the intent lives in config.json alone.
@@ -3967,6 +4667,78 @@ for event in want:
         sys.exit(event + ": expected hook command not found, got: " + repr(cmds))
 ' "$DOTFILES/base/claude/.claude/settings.json"
 
+# Claude Code's native guards from base/claude (docs/AGENT-SAFETY.md §1 residual):
+# deny reads of any secrets/ dir and run the repo-pinned cc-safety-net hook on every
+# tool call. Exact matcher/command/timeout: a narrowed matcher or longer timeout
+# silently changes what the hook covers. The five Paseo hooks above stay.
+_CLAUDE_SETTINGS="$DOTFILES/base/claude/.claude/settings.json"
+_CLAUDE_CCSN_HOOK="$DOTFILES/base/claude/.local/bin/cc-safety-net-claude-hook"
+check "claude: permissions.deny blocks reads of any secrets/ directory" \
+    python3 -c '
+import json, sys
+deny = ((json.load(open(sys.argv[1])).get("permissions") or {}).get("deny") or [])
+if "Read(**/secrets/**)" not in deny:
+    sys.exit("permissions.deny lacks Read(**/secrets/**): %r" % (deny,))
+' "$_CLAUDE_SETTINGS"
+check "claude: PreToolUse runs the cc-safety-net wrapper on every tool (matcher *, timeout 30)" \
+    python3 -c '
+import json, sys
+hooks = json.load(open(sys.argv[1])).get("hooks") or {}
+entries = hooks.get("PreToolUse") or []
+want_cmd = "\"$HOME/.local/bin/cc-safety-net-claude-hook\""
+hits = [h for m in entries if m.get("matcher") == "*"
+        for h in (m.get("hooks") or [])
+        if h.get("type") == "command" and h.get("command") == want_cmd
+        and h.get("timeout") == 30]
+if len(hits) != 1:
+    sys.exit("PreToolUse ccsn hook missing or not exact: %r" % (hits,))
+' "$_CLAUDE_SETTINGS"
+check "claude: cc-safety-net wrapper exists and is executable" \
+    test -x "$_CLAUDE_CCSN_HOOK"
+check "claude: cc-safety-net wrapper parses (sh -n)" sh -n "$_CLAUDE_CCSN_HOOK"
+# Fail-closed is the whole point of a wrapper: no module under this HOME exits 2 with
+# a message on stderr, so Claude Code blocks the call rather than running unguarded.
+check "claude: cc-safety-net wrapper fails closed (exit 2) when its module is missing" \
+    bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+        out=$(printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git status\"}}" | HOME="$d" "$1" 2>&1)
+        rc=$?
+        test $rc -eq 2 || exit 1
+        case "$out" in *blocking*) ;; *) exit 1;; esac' _ "$_CLAUDE_CCSN_HOOK"
+_CCSN_PKG="$HOME/.pi/agent/npm/node_modules/cc-safety-net"
+# A temp HOME has no mise shim at the path the wrapper tries first; pass the real
+# node binary into the fixture so node resolution does not depend on the host HOME.
+_CCSN_NODE=$(mise which node 2>/dev/null || command -v node || true)
+if [ -n "$_CCSN_NODE" ] && [ -f "$_CCSN_PKG/dist/bin/cc-safety-net.js" ]; then
+    check "claude: cc-safety-net wrapper maps a failing guard to exit 2 (fails closed)" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/home/.pi/agent/npm/node_modules/cc-safety-net/dist/bin" "$d/home/.local/share/mise/shims"
+            printf "%s\n" "process.exit(1)" > "$d/home/.pi/agent/npm/node_modules/cc-safety-net/dist/bin/cc-safety-net.js"
+            ln -s "$2" "$d/home/.local/share/mise/shims/node"
+            printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git status\"},\"cwd\":\"/tmp\"}" | HOME="$d/home" "$1" >/dev/null 2>&1
+            test $? -eq 2' _ "$_CLAUDE_CCSN_HOOK" "$_CCSN_NODE"
+    check "claude: cc-safety-net wrapper denies git reset --hard (block fixture)" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/home/.pi/agent/npm/node_modules" "$d/home/.local/share/mise/shims"
+            ln -s "$2" "$d/home/.pi/agent/npm/node_modules/cc-safety-net"
+            ln -s "$3" "$d/home/.local/share/mise/shims/node"
+            out=$(printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git reset --hard HEAD\"},\"cwd\":\"/tmp\"}" | HOME="$d/home" "$1")
+            test $? -eq 0 || exit 1
+            printf "%s" "$out" | python3 -c "import json,sys; o=json.load(sys.stdin).get(\"hookSpecificOutput\",{}); sys.exit(0 if o.get(\"permissionDecision\")==\"deny\" else 1)"' \
+            _ "$_CLAUDE_CCSN_HOOK" "$_CCSN_PKG" "$_CCSN_NODE"
+    check "claude: cc-safety-net wrapper allows git status (allow fixture)" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/home/.pi/agent/npm/node_modules" "$d/home/.local/share/mise/shims"
+            ln -s "$2" "$d/home/.pi/agent/npm/node_modules/cc-safety-net"
+            ln -s "$3" "$d/home/.local/share/mise/shims/node"
+            out=$(printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git status\"},\"cwd\":\"/tmp\"}" | HOME="$d/home" "$1")
+            test $? -eq 0 || exit 1
+            case "$out" in *deny*) exit 1;; esac' \
+            _ "$_CLAUDE_CCSN_HOOK" "$_CCSN_PKG" "$_CCSN_NODE"
+else
+    _skip "claude: cc-safety-net block and allow fixtures" \
+        "node or repo-pinned cc-safety-net not installed on this host"
+fi
+
 # ── Agent safety layers ─────────────────────────────────────────────────────
 # docs/AGENT-SAFETY.md is the contract: each layer names the file that makes it real,
 # and this section asserts those files exist and behave. A layer whose file never
@@ -3981,6 +4753,15 @@ check "safety: the spec exists (every layer row cites a file in it)" \
     test -f "$_SAFETY_SPEC"
 check_has "safety: the spec carries its dated verification log" \
     'Verification log \(2026-11-16\)' "$_SAFETY_SPEC"
+# Claude Code's guards and magpie's governance are recorded in the contract so a
+# reader cannot assume pi's L2-L4 covers other harnesses or that magpie is a safety
+# layer. Short stable phrases, not a sentence pin.
+check "safety: the spec credits Claude Code's native deny rule and PreToolUse hook" \
+    bash -c 'for p in "L2-equivalent" "permissions.deny" "cc-safety-net" "PreToolUse" "L4 stays pi-only"; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_SAFETY_SPEC"
+check "safety: the spec records magpie as governed infrastructure (not a layer, telemetry noted)" \
+    bash -c 'for p in "governed infrastructure" "not a layer" noAutoUpdate agents-update telemetry "accounts discovery"; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_SAFETY_SPEC"
 # A settled question must stay settled in the SPEC, not just in the plan: the pwt
 # forwarding question is closed in §5 (creds per command, docs/WT.md), and the section
 # survives as the record of decisions rather than being deleted with the argument.
@@ -4285,6 +5066,11 @@ check_not "bootstrap: no forced pi upgrade (deliberate, not a bootstrap step)" \
 check_not "bootstrap: no forced claude upgrade (deliberate, not a bootstrap step)" \
     '^[[:space:]]*claude (update|upgrade)' "$DOTFILES/bootstrap.sh"
 
+# magpie's auto-update is pinned off in the template, so a forced update in
+# bootstrap is the same regression class as pi/claude above: agents-update owns it.
+check_not "bootstrap: no forced magpie update (agents-update owns it)" \
+    '^[[:space:]]*magpie update' "$DOTFILES/bootstrap.sh"
+
 check_has "bootstrap: shared _ensure_self_managed helper defined" \
     '^_ensure_self_managed\(\)' "$DOTFILES/bootstrap.sh"
 
@@ -4321,6 +5107,22 @@ check_not "agents-update: no vendored pin left to compare" \
     '@ pi ' "$_AGENTS_UPDATE"
 check_has "agents-update: names the smoke eval a harness move owes" \
     'pi-smoke' "$_AGENTS_UPDATE"
+# magpie's auto-update is pinned off in its template, so it updates deliberately
+# here, reports the version move, fails soft offline, and joins `moved` so the
+# same pi-smoke / PROMPT-EVAL pass fires for the serving binary.
+check_has "agents-update: runs magpie update deliberately" \
+    'if not magpie update' "$_AGENTS_UPDATE"
+check "agents-update: captures magpie version before and after" \
+    bash -c 'test "$(grep -cF -- "magpie --version" "$1")" -ge 2' _ "$_AGENTS_UPDATE"
+check_has "agents-update: reports a failed magpie update softly (offline)" \
+    'magpie update failed.*offline' "$_AGENTS_UPDATE"
+check "agents-update: a magpie version move joins the moved list (feeds pi-smoke)" \
+    python3 -c '
+import sys
+s = open(sys.argv[1]).read()
+if "set -a moved \"magpie $magpie_before -> $magpie_after" not in s or "pi-smoke" not in s:
+    sys.exit("magpie move does not feed the moved list / pi-smoke report")
+' "$_AGENTS_UPDATE"
 
 # The extension is not a copy any more: it resolves pi's own example from the
 # active release at load time, which is what dropped the re-vendor ritual.  Both

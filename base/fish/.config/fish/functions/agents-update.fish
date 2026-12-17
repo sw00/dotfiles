@@ -1,4 +1,4 @@
-# agents-update — bring PiG, pi and Claude Code to latest, then flag the
+# agents-update — bring PiG, pi, Claude Code and magpie to latest, then flag the
 # follow-up work that needs a human.
 #
 # pi and Claude Code own themselves and are deliberately absent from the mise
@@ -9,11 +9,16 @@
 # This is the entry point for that pairing — run it, read the tail, do what it
 # says.
 #
+# magpie is here for the same reason: the tracked template pins auto-update off
+# (base/magpie/desired.json), so `magpie update` is a deliberate act, and magpie
+# serves every request — a moved binary owes the same eval pass as a moved
+# harness.
+#
 # MANUAL ONLY, like pi-prune-sessions. Nothing schedules this: an unattended
 # upgrade is exactly what bootstrap is forbidden from doing.
 #
 # Usage: agents-update
-function agents-update --description 'Update PiG, pi and Claude Code, then flag the eval work that follows'
+function agents-update --description 'Update PiG, pi, Claude Code and magpie, then flag the eval work that follows'
     # `pi` may currently BE pig (pi-use pig). PiG is a Go rewrite with no `update`
     # subcommand, so mise is its only updater: it is pinned in base/mise's
     # config.toml and `mise upgrade --bump` is the one thing allowed to move that
@@ -49,6 +54,10 @@ function agents-update --description 'Update PiG, pi and Claude Code, then flag 
     # these inside the `if` below would lose them before the report at the tail.
     set -l upstream_before
     set -l upstream_after
+    # Declared at function scope for the same reason as upstream_{before,after}: the
+    # magpie section below runs inside an `if`, and the move is judged at the tail.
+    set -l magpie_before
+    set -l magpie_after
     if test $pi_is_pig = 1
         set upstream_before (cat ~/.pi/agent/install/current-version 2>/dev/null)
     end
@@ -94,6 +103,20 @@ function agents-update --description 'Update PiG, pi and Claude Code, then flag 
         echo 'agents-update: claude update failed (offline?) — staying on the installed version' >&2
     end
 
+    echo '── magpie'
+    if not command -v magpie >/dev/null 2>&1
+        echo 'agents-update: magpie is not installed — skipping it' >&2
+    else
+        set magpie_before (magpie --version 2>/dev/null | string match -r '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+        if not magpie update
+            echo 'agents-update: magpie update failed (offline?) — staying on the installed version' >&2
+        end
+        set magpie_after (magpie --version 2>/dev/null | string match -r '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+        test -n "$magpie_before"; or set magpie_before unknown
+        test -n "$magpie_after"; or set magpie_after unknown
+        echo "magpie $magpie_before -> $magpie_after"
+    end
+
     echo '── pi settings'
     # The template is tracked in this repo, so a version move is exactly when an
     # unapplied template edit is likely to be waiting. One line when already in
@@ -133,6 +156,12 @@ function agents-update --description 'Update PiG, pi and Claude Code, then flag 
     if test $pi_is_pig = 1; and test "$upstream_before" != "$upstream_after"
         set -a moved "upstream pi $upstream_before -> $upstream_after (rollback binary, subagent example)"
     end
+    # magpie serves every request (and later the capability MCP router), so a moved
+    # binary is a new serving path under the same eval pass. Absent magpie leaves
+    # these empty and adds nothing.
+    if test -n "$magpie_before"; and test "$magpie_before" != "$magpie_after"
+        set -a moved "magpie $magpie_before -> $magpie_after (gateway serving every request)"
+    end
     if test (count $moved) -eq 0
         echo "pi $current (unchanged) — subagent extension loads from the active release, nothing to sync."
         if test $pi_is_pig = 1
@@ -142,9 +171,9 @@ function agents-update --description 'Update PiG, pi and Claude Code, then flag 
         return 0
     end
     if test (count $moved) -eq 1
-        echo "$moved[1] — the harness moved under the prompts this repo ships:"
+        echo "$moved[1] — it moved under the prompts this repo ships and the gateway that serves them:"
     else
-        echo 'both harnesses moved under the prompts this repo ships:'
+        echo 'more than one component moved under the prompts this repo ships:'
         for line in $moved
             echo "    $line"
         end

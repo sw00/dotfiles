@@ -1,4 +1,5 @@
 {
+  "env": {},
   "attribution": {
     "commit": "",
     "pr": "",
@@ -6,7 +7,24 @@
   },
   "tui": "fullscreen",
   "theme": "dark-ansi",
+  "permissions": {
+    "deny": [
+      "Read(**/secrets/**)"
+    ]
+  },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/cc-safety-net-claude-hook\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "matcher": "",
