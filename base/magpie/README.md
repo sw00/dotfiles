@@ -2,9 +2,11 @@
 
 Tracked intent for the magpie gateway: which providers exist, which models they
 expose, their route groups (the personal-first OpenCode spillover order), the
-settings that govern updates and redaction, and the two governance switches
-(accounts discovery, sessions read). `magpie-apply` (in `base/fish`) reads
-`desired.json` and drives the magpie CLI to match it.
+settings that govern updates and redaction, the two governance switches
+(accounts discovery, sessions read), and the `magpie-artifacts` MCP entries in pi
+and Claude Code. `magpie-apply` (in `base/fish`) reads `desired.json` and drives
+the magpie CLI to match it; `magpie-apply --promote` writes live UI edits back
+into the template.
 
 Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
 and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
@@ -17,23 +19,26 @@ denies shell reads; use `magpie providers` for the masked view.
 
 | owner | files |
 |---|---|
-| this template | providers, exposed models, fallbacks, routing groups; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); later search, plugins |
+| this template | providers, exposed models, fallbacks, routing groups; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); the `mcp` block (which agents get the `magpie-artifacts` server) |
+| magpie-apply (this template, via its CLI) | the `magpie-artifacts` entry in `~/.pi/agent/mcp.json` and `~/.claude.json` (host-local, never stowed) |
 | magpie | `~/.config/magpie/*` (its own data dir: providers, keys, live settings, accounts, catalog, usage, profiles), the library, library instructions blocks, skill folders |
 | bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux/WSL) |
 | nothing tracks these | skills, accounts and logins, quotas, usage, profiles, window, tray |
 
 magpie is an endpoint, never a writer of pi, Paseo or Claude model, settings,
-instructions or skills files. The one deliberate exception is MCP client entries
-for the capability router, which is deferred: magpie will own one `magpie`
-endpoint in each agent's host-local MCP list, while its instruction and skill
-libraries stay off and `~/.agents/skills` keeps owning skills.
+instructions or skills files. The one deliberate exception is MCP client entries:
+`magpie-apply` owns the `magpie-artifacts` entry (the magpie app's own `magpie
+mcp artifacts` stdio server) in pi's and Claude Code's host-local MCP files, while
+its instruction and skill libraries stay off and `~/.agents/skills` keeps owning
+skills. The library router for capability servers, which would add one `magpie`
+endpoint per agent, is still deferred.
 
 ## Template schema
 
 A top-level object with a `providers` array (required; it may be empty when only
-`groups`, `settings` and `governance` are declared), plus the optional `groups`,
-`settings` and `governance` objects. In a provider entry `id` and `preset`
-are required; the rest are optional, enforced only when declared.
+`groups`, `settings`, `governance` and `mcp` are declared), plus the optional
+`groups`, `settings`, `governance` and `mcp` objects. In a provider entry `id`
+and `preset` are required; the rest are optional, enforced only when declared.
 
 | field | meaning |
 |---|---|
@@ -74,6 +79,18 @@ type; the only keys `magpie-apply` tracks are the ones in its type table.
 | `accountsDiscovery` | whether magpie reads agents' sign-ins and serves them as subscriptions |
 | `sessionsRead` | whether magpie may read any agent's session history (`off` = none) |
 
+`mcp` declares the MCP client entries `magpie-apply` writes. `clients` is a
+non-empty list of `pi` and `claude`; `servers` maps a server name (`[a-z][a-z0-9-]*`)
+to its `args` (non-empty list of strings) and optional `toolExposure` (pi only;
+each value one of `codemode`, `deferred`, `direct`, `hidden`). The template never
+names `command` or `env`: apply resolves the command from the magpie binary on
+PATH (`realpath`, so `~/.local/bin/magpie` becomes the app bundle) and nothing
+needs env.
+
+| client | file | entry shape |
+| `pi` | `~/.pi/agent/mcp.json` | `{"command", "args", "toolExposure"}` under `mcpServers.<name>` |
+| `claude` | `~/.claude.json` | `{"type": "stdio", "command", "args", "env": {}}` under `mcpServers.<name>` |
+
 The template names env vars, never keys. Rotation is `magpie provider set <id> key=…`.
 
 ## Apply rules
@@ -105,6 +122,11 @@ The template names env vars, never keys. Rotation is `magpie provider set <id> k
 - Every declared key and value type is validated before any magpie call: an
   unknown setting name or governance key, or a value of the wrong type, exits 1
   naming the key and never reaches the CLI.
+- MCP entries are partitive like everything else: only the servers the template
+  declares are written, and every other key in the client file (Claude Code's own
+  state, other MCP servers) is preserved. The files are host-local, so apply
+  refuses to write through a symlink and refuses to rebuild an unparsable
+  `~/.claude.json`. A server dropped from the template is never removed.
 - `magpie-apply -n` prints what would change and makes no mutating magpie call
   (one read-only `magpie data` query, plus one read-only query per declared
   setting and governance key). Exit 1 on drift, 0 when converged.
@@ -113,6 +135,26 @@ The template names env vars, never keys. Rotation is `magpie provider set <id> k
   `secrets/env.fish`; a locked file exits 1 naming var and file.
 - Caveat: `magpie provider add <preset> <key>` passes the key in argv, so it shows
   in `ps` for the life of the call.
+
+## Promote (live → template)
+
+`magpie-apply --promote` is the other direction: after tweaking magpie in its UI,
+it reads the live state and rewrites `desired.json` for every key the template
+tracks. Manual only — bootstrap calls `magpie-apply` with no flag, and `check.sh`
+tombstones `--promote` in `bootstrap.sh`. `-n --promote` prints the change list and
+writes nothing (exit 1 on a would-change, 0 when converged).
+
+- Promoted: declared providers (`name`, `preset`, `models` in live order, `fallback`;
+  `keyEnv` carried over from the template entry of the same id), every live group
+  except `auto/*` (as `id`, `name`, `models: members`, `routing`), the declared
+  settings keys, and the declared governance keys. `mcp` is copied through as is —
+  it is repo intent, not live state.
+- Not promoted: provider keys (never read for promote, never printed), live-only
+  providers (reported; declare one by hand with its `keyEnv`), settings keys outside
+  the type table, and display-only UI prefs (theme, tray, currency) that no CLI
+  reads. A declared provider absent from live is dropped and reported.
+- Promote → apply is a round trip: `magpie-apply --promote` then `magpie-apply -n`
+  exits 0. Review the template diff with `git diff` and commit it.
 
 ## Updates
 
@@ -137,6 +179,10 @@ request, so a moved binary is a new serving path. Bootstrap never forces
   `group/<id>` in `/v1/models`. Found `auto/<model>` groups are never stored.
 - `magpie group set <id> name=… models=a,b routing=…` changes only the named
   fields; `models=` replaces the whole member list in order.
+- `command -v magpie` on mbpm3 is `~/.local/bin/magpie` → the app bundle
+  `/Applications/magpie.app/Contents/MacOS/magpie`; `magpie-apply` registers that
+  realpath in the MCP entries. The live `~/.claude.json` stdio shape was measured
+  2026-12-17 as `{"type":"stdio","command","args","env":{}}`.
 - `magpie settings list [--json]` prints every setting with its current value,
   default, type and closed set of choices. `magpie settings get <key> --json` is
   typed (true/false, numbers, strings) and renders an empty object or list as

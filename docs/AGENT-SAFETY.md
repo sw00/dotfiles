@@ -21,8 +21,8 @@ is the mapping it implies.
 
 | Rank | Class | Primary | Secondary | Residual (accepted) |
 |---|---|---|---|---|
-| b | secret exfiltration | L0 env hygiene; L3 secret-file rules + `secret_protection.deny_paths`; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L4 scans outbound web-tool inputs; L3's secret-file rules on `hypa_read`/`hypa_grep` | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); a symlink that points into `secrets/` or at magpie's store (the gates resolve lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **harnesses other than pi carry only their own native guards**: Claude Code is configured in `base/claude` with an L2-equivalent `permissions.deny` for `secrets/` reads and an L3 cc-safety-net `PreToolUse` hook (settings shipped 2026-12; hook wrapper fixture-tested; the deny glob is not yet exercised in a live session; L4 stays pi-only), while other non-pi harnesses still carry none of L2–L4 (Claude Code under Paseo, measured 2026-11-21) |
-| c | credential in a published artifact | L4 publish guard | L1 pre-commit (this repo, staged files) | channels other than gh/glab/web tools |
+| b | secret exfiltration | L0 env hygiene; L3 secret-file rules + `secret_protection.deny_paths`; L2 secret-path gate on the file tools (`lib/secret-paths.ts`) | L4 scans outbound web-tool inputs; L3's secret-file rules on `hypa_read`/`hypa_grep` | non-shell interpreters; an executed file with no shell shebang and no `.sh` suffix (§2.1b); a symlink that points into `secrets/` or at magpie's store (the gates resolve lexically, §2.1a); a path-less search over *another* checkout that has a `secrets/` dir (closed for this repo by `.ignore`, which ripgrep honours — verified by `rg --files` listing no `secrets/` entry; `fd` honours it by design but was not installed on the host it was checked on — and a pi-hypa replacement tool that ignored it would reopen it, §2.1a); **harnesses other than pi carry only their own native guards**: Claude Code is configured in `base/claude` with an L2-equivalent `permissions.deny` for `secrets/` reads and an L3 cc-safety-net `PreToolUse` hook (settings shipped 2026-12; hook wrapper fixture-tested; the deny glob is not yet exercised in a live session; L4 stays pi-only; its Artifact tool and artifact MCP server are off via `enableArtifact: false`, probe I), while other non-pi harnesses still carry none of L2–L4 (Claude Code under Paseo, measured 2026-11-21) |
+| c | credential in a published artifact | L4 publish guard | L1 pre-commit (this repo, staged files); Claude Code artifacts off (`base/claude` `enableArtifact: false`) | channels other than gh/glab/web tools |
 | e | irreversible remote ops | L3 rulebooks (deny) | — | ops no rulebook names |
 | a | infra mutation | L3 rulebooks (deny): the four official ones plus a LOCAL kubectl book, because the catalogue has none | — | argument-position false positives (§4); kubectl coverage is a hand-written destructive subset, not upstream's |
 | f | silent wrongness | L5 feedback (`check.sh`, `pi-smoke.sh`, `PROMPT-EVAL`) | — | not a hook's job |
@@ -303,6 +303,22 @@ audit delivery and the `profile_ref` analytics label; it is never invoked. No re
 (`bootstrap.sh:960-967`) `rm -f`s any conflicting plain file with only a `warn`;
 `_sim_stow` does not list `nono`, so `_stow_preflight` would not have caught it
 (GOTCHAS:30). The stow write-through audit is recorded in GOTCHAS.
+
+**Probe I — Claude Code's artifact surface (2026-12-17).** Claude Code 2.1.350
+ships a built-in `Artifact` tool and an `mcp__claude-artifacts__*` MCP server that
+replaces it when artifacts are served that way; the docs (Share session output as
+artifacts) list four switches, of which `enableArtifact: false` is the feature-level
+one the `/config` row writes to user settings. Session logs under `~/.claude/projects`
+show both paths in use (510 `Artifact` calls across 33 sessions, 6 sessions calling
+`mcp__claude-artifacts__*`, 2 both; latest 21:01 on 2026-12-17), and a host-local
+`magpie-artifacts` MCP server is registered in `~/.claude.json`. A bare
+`permissions.deny: ["Artifact"]` blocks only the built-in tool, so `base/claude`
+uses `enableArtifact: false` instead and `check.sh` asserts it. Artifacts are
+centralised in `magpie-artifacts` (`magpie mcp artifacts`, the magpie app's local
+server): it publishes private pages on this computer, so class (c) does not apply,
+and it stays registered in pi and Claude Code as the one publisher. Not yet
+exercised in a live session: the next Claude Code turn should show no `Artifact`
+tool and no `mcp__claude-artifacts__*` tools, only the `magpie-artifacts` ones.
 
 ## 4. Accepted costs
 

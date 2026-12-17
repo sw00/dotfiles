@@ -15,7 +15,7 @@ vim/.netrwhist
 # negation cannot re-include a file whose PARENT dir is excluded, hence
 # `functions/*` rather than `functions/`.
 # Tracked: config.fish, fish_plugins, conf.d/{ssh-agent,ssh-locale,wsl,mise,pig}.fish,
-#          functions/{tt,pi-prune-sessions,pi-settings-apply,magpie-apply,pi-check,
+#          functions/{tt,pi-prune-sessions,pi-settings-apply,magpie-apply,paseo-promote,pi-check,
 #          agents-update, git-prune-merged,skills-add,skills-sync,
 #          __skills_link_claude,__skills_set_pin,__skills_pins}.fish
 # A NEW own-file is invisible until it is negated below — check.sh asserts one
@@ -25,6 +25,7 @@ base/fish/.config/fish/functions/*
 !base/fish/.config/fish/functions/pi-prune-sessions.fish
 !base/fish/.config/fish/functions/pi-settings-apply.fish
 !base/fish/.config/fish/functions/magpie-apply.fish
+!base/fish/.config/fish/functions/paseo-promote.fish
 !base/fish/.config/fish/functions/pi-check.fish
 !base/fish/.config/fish/functions/agents-update.fish
 !base/fish/.config/fish/functions/git-prune-merged.fish

@@ -88,5 +88,18 @@
   "governance": {
     "accountsDiscovery": "off",
     "sessionsRead": "off"
+  },
+  "mcp": {
+    "clients": ["pi", "claude"],
+    "servers": {
+      "magpie-artifacts": {
+        "args": ["mcp", "artifacts"],
+        "toolExposure": {
+          "artifact_data": "direct",
+          "artifact_guide": "direct",
+          "publish_artifact": "direct"
+        }
+      }
+    }
   }
 }

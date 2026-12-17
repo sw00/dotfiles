@@ -2280,6 +2280,22 @@ if missing:
     sys.stderr.write('undocumented agent pins: %s\\n' % ', '.join(missing))
     sys.exit(1)
 \""
+# The other direction the comment above promises: every curated magpie/group row in
+# the roster table must still name an enabled model. Manual rows (the opencode-go
+# escape hatch, claude-bridge) sit outside the picker and are exempt.
+check "pi: every magpie/group row in the README roster is an enabled model" \
+    python3 -c '
+import json, re, sys
+tick = chr(96)
+readme = open(sys.argv[1]).read()
+enabled = set(json.load(open(sys.argv[2])).get("enabledModels", []))
+rows = set(re.findall(tick + r"(magpie/group/[a-z0-9.-]+)" + tick, readme))
+if not rows:
+    sys.exit("no magpie/group rows found in the README roster")
+stale = sorted(rows - enabled)
+if stale:
+    sys.exit("README rows name models that are not enabled: %s" % ", ".join(stale))
+' "$DOTFILES/base/pi/README.md" "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
 # Agents must request the hypa tools, not the builtins they replace: pi-hypa's
 # replace filter drops a builtin only when its hypa twin is in the SAME tool
@@ -2949,6 +2965,13 @@ check "magpie: README records the settings/governance schema and the CLI verbs" 
     _ "$_MAGPIE_README"
 check_has "magpie: README records the endpoint/never-a-writer posture" \
     'endpoint, never a writer' "$_MAGPIE_README"
+check "magpie: README records the mcp block and the promote path" \
+    bash -c 'for p in "magpie-artifacts" "--promote" "live-only" ".claude.json"; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_MAGPIE_README"
+# bootstrap must never promote: promote rewrites intent from live, and bootstrap
+# runs unattended. The no-arg call in apply_magpie stays the only invocation.
+check_not "bootstrap: magpie-apply is never called with --promote (promote is manual)" \
+    '--promote' "$DOTFILES/bootstrap.sh"
 # Non-stowed is a claim about bootstrap, not about the file existing, so assert it
 # where stowing happens: base/magpie must stay out of BOTH explicit base package
 # lists (_sim_stow preflight, stow_dir real restow), and both lists must still be
@@ -3047,6 +3070,29 @@ if set(g) != set(want):
 for k in want:
     if g[k] not in ("on", "off"):
         sys.exit("governance %s is not on/off: %r" % (k, g[k]))
+' "$_MAGPIE_TEMPLATE"
+# The mcp block is the sanctioned exception to the never-a-writer posture: it names
+# which agents get the magpie-artifacts stdio server. No command or env lives in the
+# template — apply resolves the binary from PATH.
+check "magpie: template mcp block declares pi+claude and the magpie-artifacts server" \
+    python3 -c '
+import json, re, sys
+m = json.load(open(sys.argv[1])).get("mcp")
+if not isinstance(m, dict):
+    sys.exit("mcp is not an object: %r" % (m,))
+if m.get("clients") != ["pi", "claude"]:
+    sys.exit("mcp.clients is %r (want [pi, claude])" % (m.get("clients"),))
+servers = m.get("servers")
+if not isinstance(servers, dict) or set(servers) != {"magpie-artifacts"}:
+    sys.exit("mcp.servers is %r (want only magpie-artifacts)" % (servers,))
+s = servers["magpie-artifacts"]
+if s.get("args") != ["mcp", "artifacts"]:
+    sys.exit("magpie-artifacts args is %r" % (s.get("args"),))
+if "command" in s or "env" in s:
+    sys.exit("the template must not name command/env; apply resolves the binary")
+if s.get("toolExposure") != {"artifact_data": "direct", "artifact_guide": "direct",
+                                "publish_artifact": "direct"}:
+    sys.exit("magpie-artifacts toolExposure drifted: %r" % (s.get("toolExposure"),))
 ' "$_MAGPIE_TEMPLATE"
 check "magpie: template groups are personal-first OpenCode spillover groups with routing=order" \
     python3 -c '
@@ -3159,6 +3205,26 @@ if len(ids) != len(set(ids)) or set(ids) != want:
     sys.exit("magpie models differ from template groups: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
+# The clamps are policy, but two of them are written twice in models.json: the
+# deepseek group row and the direct opencode-go override, and the hy4-flash cost in
+# the group and the direct row. The deepseek-v4/v4.1 split survived because nothing
+# compared the copies.
+check "pi models: the deepseek clamp and the hy4-flash cost agree between group and direct" \
+    python3 -c '
+import json, sys
+provs = json.load(open(sys.argv[1])).get("providers") or {}
+groups = {m.get("id"): m for m in (provs.get("magpie") or {}).get("models") or []}
+direct = provs.get("opencode-go") or {}
+over = (direct.get("modelOverrides") or {}).get("deepseek-v4.1-flash") or {}
+g = groups.get("group/spill-deepseek-v4.1-flash") or {}
+for k in ("contextWindow", "maxTokens"):
+    if g.get(k) != over.get(k):
+        sys.exit("deepseek %s split: group=%r override=%r" % (k, g.get(k), over.get(k)))
+dm = {m.get("id"): m for m in direct.get("models") or []}
+h, d = groups.get("group/spill-hy4-flash") or {}, dm.get("hy4-flash") or {}
+if h.get("cost") != d.get("cost"):
+    sys.exit("hy4-flash cost split: group=%r direct=%r" % (h.get("cost"), d.get("cost")))
+' "$_MAGPIE_MODELS"
 check "pi: every agent model pin names a declared magpie spillover group" \
     python3 -c '
 import glob, json, sys
@@ -3356,7 +3422,7 @@ PY
 # the cleanup (a trap set inside `$(...)` fires on its return).
 _magpie_sandbox() {
     local d; d=$(mktemp -d) || return 1
-    mkdir -p "$d/bin" "$d/repo/base/magpie" "$d/repo/secrets" "$d/cfg/magpie"
+    mkdir -p "$d/bin" "$d/repo/base/magpie" "$d/repo/secrets" "$d/cfg/magpie" "$d/home"
     printf '%s' "$_MAGPIE_STUB" > "$d/bin/magpie"; chmod +x "$d/bin/magpie"
     printf '%s' "$1" > "$d/repo/base/magpie/desired.json"
     [ -n "$2" ] && printf '%s' "$2" > "$d/cfg/magpie/providers.json"
@@ -3375,8 +3441,9 @@ _magpie_run() {
     # BSD env and unsets nothing, so an ambient VAR would leak into the check.
     local -a extra=()
     [ -n "$x" ] && read -r -a extra <<< "$x"
-    env "${extra[@]}" XDG_CONFIG_HOME="$d/cfg" DOTFILES="$d/repo" \
+    env "${extra[@]}" HOME="$d/home" XDG_CONFIG_HOME="$d/cfg" DOTFILES="$d/repo" \
         MAGPIE_STUB_LOG="$d/calls" \
+        PATH="$d/bin${_MISE_REAL_BINS:+:$_MISE_REAL_BINS}:$PATH" \
         fish --no-config -c "set -gx PATH \"$d/bin\" \$PATH; \
             if not test (command -s magpie) = \"$d/bin/magpie\"; \
                 echo 'magpie-apply test harness: resolved magpie is not the stub: '(command -s magpie) >&2; \
@@ -3710,8 +3777,100 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
             grep -qx "provider set opencode-go name=Work" "$d/calls" || exit 1
             ! grep -qE '\''^(settings|accounts|sessions)'\'' "$d/calls"' _ "$_MAGPIE_APPLY"
+    # The mcp block writes the magpie-artifacts entry into pi's mcp.json and
+    # Claude's ~/.claude.json, resolved to the real magpie binary, with no magpie
+    # call at all.
+    check "magpie-apply: a fresh host gets magpie-artifacts in pi and claude, with no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"mcp":{"clients":["pi","claude"],"servers":{"magpie-artifacts":{"args":["mcp","artifacts"],"toolExposure":{"publish_artifact":"direct"}}}}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test ! -s "$d/calls" || exit 1
+            python3 -c "
+import json, os, sys
+d = sys.argv[1]
+cmd = os.path.realpath(os.path.join(d, \"bin\", \"magpie\"))
+pi = json.load(open(os.path.join(d, \"home\", \".pi\", \"agent\", \"mcp.json\")))[\"mcpServers\"][\"magpie-artifacts\"]
+assert pi == {\"command\": cmd, \"args\": [\"mcp\", \"artifacts\"], \"toolExposure\": {\"publish_artifact\": \"direct\"}}, pi
+cl = json.load(open(os.path.join(d, \"home\", \".claude.json\")))[\"mcpServers\"][\"magpie-artifacts\"]
+assert cl == {\"type\": \"stdio\", \"command\": cmd, \"args\": [\"mcp\", \"artifacts\"], \"env\": {}}, cl
+" "$d" || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: mcp apply preserves other servers and Claude's own keys" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"mcp":{"clients":["pi","claude"],"servers":{"magpie-artifacts":{"args":["mcp","artifacts"]}}}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/home/.pi/agent"
+            printf "%s" '\''{"mcpServers":{"other":{"command":"/bin/echo","args":[]}},"keep":1}'\'' > "$d/home/.pi/agent/mcp.json"
+            printf "%s" '\''{"projects":{"x":{}},"mcpServers":{"other":{"type":"stdio","command":"/bin/echo","args":[]}}}'\'' > "$d/home/.claude.json"
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            python3 -c "
+import json, sys
+d = sys.argv[1]
+pi = json.load(open(d + \"/home/.pi/agent/mcp.json\"))
+assert pi[\"keep\"] == 1 and \"other\" in pi[\"mcpServers\"] and \"magpie-artifacts\" in pi[\"mcpServers\"], pi
+cl = json.load(open(d + \"/home/.claude.json\"))
+assert cl[\"projects\"] == {\"x\": {}} and \"other\" in cl[\"mcpServers\"] and \"magpie-artifacts\" in cl[\"mcpServers\"], cl
+" "$d" || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: -n reports mcp drift and writes nothing; a converged run exits 0" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"mcp":{"clients":["pi"],"servers":{"magpie-artifacts":{"args":["mcp","artifacts"]}}}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" -n 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"mcp pi magpie-artifacts added"*) ;; *) exit 1;; esac
+            test ! -e "$d/home/.pi/agent/mcp.json" || exit 1
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            _magpie_run "$d" "$1" "" -n >/dev/null 2>&1 || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a bad mcp toolExposure or client exits 1 naming it and writes nothing" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"mcp":{"clients":["pi"],"servers":{"magpie-artifacts":{"args":["mcp","artifacts"],"toolExposure":{"publish_artifact":"sometimes"}}}}}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*publish_artifact*) ;; *) exit 1;; esac
+            test ! -e "$d/home/.pi/agent/mcp.json" || exit 1
+            test ! -s "$d/calls" || exit 1
+            printf "%s" '\''{"providers":[],"mcp":{"clients":["codex"],"servers":{}}}'\'' > "$d/repo/base/magpie/desired.json"
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*codex*) ;; *) exit 1;; esac' _ "$_MAGPIE_APPLY"
+    # Promote is the other direction: live state becomes the template.
+    check "magpie-apply: -n --promote on converged state exits 0 and leaves the template untouched" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[],"settings":{"noAutoUpdate":true},"governance":{"accountsDiscovery":"off"}}'\'' "" "" '\''{"noAutoUpdate":true}'\'' '\''{"accountsDiscovery":"off","sessionsRead":"off"}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            h=$(shasum "$d/repo/base/magpie/desired.json")
+            out=$(_magpie_run "$d" "$1" "" -n --promote 2>&1)
+            test $? -eq 0 || exit 1
+            test "$(shasum "$d/repo/base/magpie/desired.json")" = "$h" || exit 1
+            case "$out" in *converged*) ;; *) exit 1;; esac' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a live setting flip promotes into the template, then apply -n exits 0" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"settings":{"noAutoUpdate":true},"governance":{"accountsDiscovery":"off"}}'\'' "" "" '\''{"noAutoUpdate":false}'\'' '\''{"accountsDiscovery":"off","sessionsRead":"off"}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            h=$(shasum "$d/repo/base/magpie/desired.json")
+            out=$(_magpie_run "$d" "$1" "" -n --promote 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"setting noAutoUpdate true -> false"*) ;; *) exit 1;; esac
+            test "$(shasum "$d/repo/base/magpie/desired.json")" = "$h" || exit 1
+            _magpie_run "$d" "$1" "" --promote >/dev/null 2>&1 || exit 1
+            grep -q '\''"noAutoUpdate": false'\'' "$d/repo/base/magpie/desired.json" || exit 1
+            _magpie_run "$d" "$1" "" -n >/dev/null 2>&1 || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: promote keeps keyEnv, reports live-only providers, and never copies a key" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","name":"Work","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY","models":["glm-5.3"]}],"settings":{},"governance":{}}'\'' '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","name":"OpenCode Work","models":["hy4"],"key":"sk-LEAKCANARY-1234"},{"id":"claude","preset":"claude","name":"Claude"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" --promote 2>&1) || exit 1
+            case "$out" in *"live-only provider claude not promoted"*) ;; *) exit 1;; esac
+            grep -q OPENCODE_WORK_API_KEY "$d/repo/base/magpie/desired.json" || exit 1
+            grep -q '"hy4"' "$d/repo/base/magpie/desired.json" || exit 1
+            ! grep -q LEAKCANARY "$d/repo/base/magpie/desired.json" || exit 1
+            ! grep -q '"claude"' "$d/repo/base/magpie/desired.json" || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: promote adds a live group, skips auto/* groups, and carries mcp through" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[],"settings":{},"governance":{},"mcp":{"clients":["pi"],"servers":{"magpie-artifacts":{"args":["mcp","artifacts"]}}}}'\'' '\''{"providers":[],"groups":[{"id":"spill-new","name":"Spill New","members":["opencode-go/hy4","opencode-go-2/hy4"],"routing":"order"},{"id":"auto/hy4","name":"Hy4","members":["a/b"],"routing":"smart"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" --promote >/dev/null 2>&1 || exit 1
+            python3 -c "
+import json, sys
+t = json.load(open(sys.argv[1]))
+assert [g[\"id\"] for g in t[\"groups\"]] == [\"spill-new\"], t[\"groups\"]
+assert t[\"mcp\"][\"servers\"][\"magpie-artifacts\"][\"args\"] == [\"mcp\", \"artifacts\"], t.get(\"mcp\")
+" "$d/repo/base/magpie/desired.json" || exit 1' _ "$_MAGPIE_APPLY"
     else
-        _defer 35
+        _defer 43
     fi
 else
     _skip "magpie-apply: functional tests" "fish + python3 not both callable in this env"
@@ -4561,6 +4720,9 @@ check "paseo: daemon config is valid JSON" \
 # The agent profile picks the harness and thinking effort, not the model: pi's
 # template owns model intent (docs/STACK.md), and the bundled schema marks
 # agentProfiles[].model optional (app.asar, measured 2026-12).
+# The profile carries no model so pi's template default applies at launch. Per-session
+# model and thinking overrides from the Paseo app (phone included, `update_agent`
+# settings) are runtime state and stay allowed — the ban is on the profile default.
 check "paseo: agentProfiles carry no model field (pi template owns model intent)" \
     python3 -c '
 import json, sys
@@ -4571,15 +4733,19 @@ bad = [p.get("id") for p in profiles if "model" in p]
 if bad:
     sys.exit("agentProfiles declare a model: %r" % (bad,))
 ' "$_PASEO_CFG"
-check "paseo: agentProfiles keep provider pi and thinkingOptionId high" \
+# Effort is the one model-adjacent fact Paseo owns at launch, so it must equal pi's
+# template default: flipping defaultThinkingLevel must not leave Paseo sessions on
+# the old level silently.
+check "paseo: agentProfiles keep provider pi and match pi's default thinking level" \
     python3 -c '
 import json, sys
 profiles = (json.load(open(sys.argv[1])).get("daemon") or {}).get("agentProfiles") or []
-if not any(p.get("provider") == "pi" and p.get("thinkingOptionId") == "high"
+want = json.load(open(sys.argv[2])).get("defaultThinkingLevel")
+if not any(p.get("provider") == "pi" and p.get("thinkingOptionId") == want
            for p in profiles):
-    sys.exit("no agentProfile with provider=pi thinkingOptionId=high: %r"
-             % ([{k: p.get(k) for k in ("provider", "thinkingOptionId")} for p in profiles],))
-' "$_PASEO_CFG"
+    sys.exit("no agentProfile with provider=pi thinkingOptionId=%r: %r"
+             % (want, [{k: p.get(k) for k in ("provider", "thinkingOptionId")} for p in profiles]))
+' "$_PASEO_CFG" "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 check "paseo: only pi and claude are active; built-in providers stay explicitly disabled" \
     python3 -c '
 import json, sys
@@ -4752,6 +4918,62 @@ else
         "no live paseo desktop settings on this host (CI)"
 fi
 
+# A plugin install from the Paseo UI lands in the stowed daemon config under the
+# schema's top-level plugins/pluginRegistries/pluginsEnabled keys. Tolerated (no
+# key-set pin) and shape-checked when present.
+check "paseo: plugin registries are https URLs and plugin blocks parse" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+regs = d.get("pluginRegistries")
+if regs is not None:
+    if not isinstance(regs, list) or not all(isinstance(x, str) and x.startswith("https://") for x in regs):
+        sys.exit("pluginRegistries must be a list of https URLs: %r" % (regs,))
+for k in ("plugins", "pluginsEnabled"):
+    if k in d and not isinstance(d[k], (list, dict, bool)):
+        sys.exit("%s has an unexpected type: %s" % (k, type(d[k]).__name__))
+' "$_PASEO_CFG"
+
+# A UI write to desktop-settings.json replaces the stow link with a plain file
+# (its writer has no realpath). paseo-promote folds those bytes back and relinks.
+_PASEO_PROMOTE="$DOTFILES/base/fish/.config/fish/functions/paseo-promote.fish"
+check "paseo-promote: function exists in base/fish" test -f "$_PASEO_PROMOTE"
+if command -v fish >/dev/null 2>&1; then
+    check "paseo-promote: parses (fish -n)" fish -n "$_PASEO_PROMOTE"
+fi
+check "paseo-promote: the function file is not git-ignored" \
+    bash -c '! git -C "$1" check-ignore -q --no-index base/fish/.config/fish/functions/paseo-promote.fish' \
+    _ "$DOTFILES"
+if command -v stow >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
+    check "paseo-promote: a UI-written plain desktop-settings file is copied into the repo and relinked" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/os/macos/paseo/Library/Application Support/Paseo" "$d/home/Library/Application Support/Paseo"
+            git -C "$d/repo" init -q
+            tracked="$d/repo/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
+            live="$d/home/Library/Application Support/Paseo/desktop-settings.json"
+            printf "%s" '\''{"version":1,"settings":{"releaseChannel":"stable"}}'\'' > "$tracked"
+            printf "%s" '\''{"version":1,"settings":{"releaseChannel":"beta"}}'\'' > "$live"
+            env HOME="$d/home" DOTFILES="$d/repo" fish --no-config -c "source $1; paseo-promote" >/dev/null 2>&1 || exit 1
+            grep -q beta "$tracked" || exit 1
+            test -L "$live" || exit 1
+            python3 -c "import os,sys; sys.exit(0 if os.path.samefile(sys.argv[1], sys.argv[2]) else 1)" "$live" "$tracked" || exit 1' \
+        _ "$_PASEO_PROMOTE"
+    check "paseo-promote: an already-linked live file is a no-op and exits 0" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/os/macos/paseo/Library/Application Support/Paseo" "$d/home/Library/Application Support/Paseo"
+            git -C "$d/repo" init -q
+            tracked="$d/repo/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
+            live="$d/home/Library/Application Support/Paseo/desktop-settings.json"
+            printf "%s" '\''{"version":1}'\'' > "$tracked"
+            ln -s "$tracked" "$live"
+            out=$(env HOME="$d/home" DOTFILES="$d/repo" fish --no-config -c "source $1; paseo-promote" 2>&1) || exit 1
+            case "$out" in *"nothing to repair"*) ;; *) exit 1;; esac
+            test -L "$live" || exit 1' \
+        _ "$_PASEO_PROMOTE"
+else
+    _skip "paseo-promote: functional tests" "stow + fish not both callable in this env"
+fi
+
 # bootstrap's stow preflight removes a plain file that conflicts with a stow
 # package. Paseo creates config.json on first launch, so on a host that ran the
 # app before this package landed, that `rm` would drop the live settings (listen,
@@ -4879,6 +5101,21 @@ import json, sys
 deny = ((json.load(open(sys.argv[1])).get("permissions") or {}).get("deny") or [])
 if "Read(**/secrets/**)" not in deny:
     sys.exit("permissions.deny lacks Read(**/secrets/**): %r" % (deny,))
+' "$_CLAUDE_SETTINGS"
+# A published artifact is class (c) in docs/AGENT-SAFETY.md, and Claude Code's own
+# Artifact tool sends a page to claude.ai. `enableArtifact: false` is the feature-level
+# switch the /config row writes (docs: Share session output as artifacts); a bare
+# `Artifact` deny only covered the built-in tool and left the mcp__claude-artifacts__*
+# path open (measured 2026-12-17: sessions call both).
+check "claude: artifacts are off (enableArtifact false, not a per-tool deny)" \
+    python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+if s.get("enableArtifact") is not False:
+    sys.exit("enableArtifact must be false: %r" % (s.get("enableArtifact"),))
+deny = ((s.get("permissions") or {}).get("deny") or [])
+if "Artifact" in deny:
+    sys.exit("redundant Artifact deny alongside enableArtifact false: %r" % (deny,))
 ' "$_CLAUDE_SETTINGS"
 check "claude: PreToolUse runs the cc-safety-net wrapper on every tool (matcher *, timeout 30)" \
     python3 -c '

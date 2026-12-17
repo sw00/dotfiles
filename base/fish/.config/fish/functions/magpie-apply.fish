@@ -1,5 +1,6 @@
 # magpie-apply — apply the tracked magpie TEMPLATE (providers, routing groups,
-# settings and governance) to magpie's own live state by driving the magpie CLI.
+# settings, governance and the magpie-artifacts MCP entries) to magpie's own live
+# state by driving the magpie CLI, and promote live edits back into the template.
 #
 # Two files, on purpose:
 #   $DOTFILES/base/magpie/desired.json    tracked, INTENT only, never read by
@@ -64,25 +65,35 @@
 # whatever the template declares; no secrets read, so it works with a locked
 # store) — exit 1 when anything would change, 0 when live already matches.
 #
-# Usage: magpie-apply [-n|--dry-run]
+# Usage: magpie-apply [-n|--dry-run] [--promote]
 #   default    make live match the template: add absent providers, set drifted
-#              name/models/fallback, set drifted settings and governance keys
+#              name/models/fallback, set drifted settings and governance keys,
+#              register the declared MCP servers in the declared clients
 #   -n         report the actions, touch nothing
 #              (exits 1 when anything would change, 0 when converged)
+#   --promote  the other direction: rewrite the template with LIVE values for
+#              every key the template tracks (providers, groups, settings,
+#              governance), leaving the mcp block as it is. Manual only, never
+#              called from bootstrap; live-only providers are reported, not
+#              added (their keyEnv cannot be invented), and display-only UI
+#              prefs (theme, tray, currency) are not tracked at all
+#   -n --promote  print the promote diff, write nothing
 # Exit: 0 converged, 1 drift (dry run) or an error, 2 bad argument. No `magpie`
 # on PATH is a bootstrap-safe no-op (message, exit 0).
 
 # The decisions and the CLI driving, kept as a helper with explicit paths so
 # check.sh can exercise it against throwaway files and a stub `magpie` prepended
-# to PATH instead of the real config dir. argv: template, dry (1/0). The live
+# to PATH instead of the real config dir. argv: template, dry (1/0), promote
+# (1/0). The live
 # file lives in magpie's own data dir, asked of the CLI once via `magpie data`
 # (so a magpie resolving elsewhere — WSL interop — still points at the right
 # file), and the repo holding secrets/ is derived from the template path.
-function __magpie_apply --argument-names template_path dry_flag
-    set -l py 'import json, os, re, subprocess, sys
+function __magpie_apply --argument-names template_path dry_flag promote_flag
+    set -l py 'import json, os, re, shutil, subprocess, sys, tempfile
 
-template_path, dry_flag = sys.argv[1:3]
+template_path, dry_flag, promote_flag = sys.argv[1:4]
 DRY = dry_flag == "1"
+PROMOTE = promote_flag == "1"
 SQ, DQ, BS = chr(39), chr(34), chr(92)
 
 def die(msg):
@@ -224,6 +235,49 @@ for gkey, gval in governance.items():
         die("the template " + template_path + " declares governance " + gkey
             + " as something other than an on/off string: " + show(gval))
 
+MCP_CLIENTS = ("pi", "claude")
+MCP_EXPOSURES = ("codemode", "deferred", "direct", "hidden")
+mcp = template.get("mcp")
+mcp_clients, mcp_servers = [], {}
+if mcp is not None:
+    if not isinstance(mcp, dict):
+        die("the template " + template_path + " has a `mcp` that is not an object: "
+            + show(mcp))
+    mcp_clients = mcp.get("clients", [])
+    if (not isinstance(mcp_clients, list) or not mcp_clients
+            or any(c not in MCP_CLIENTS for c in mcp_clients)):
+        die("the template " + template_path + " has mcp.clients " + show(mcp_clients)
+            + " (want a non-empty list of: " + ", ".join(MCP_CLIENTS) + ")")
+    mcp_servers = mcp.get("servers", {})
+    if not isinstance(mcp_servers, dict):
+        die("the template " + template_path + " has an mcp.servers that is not an object: "
+            + show(mcp_servers))
+    for sname, sentry in mcp_servers.items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", sname):
+            die("the template " + template_path + " has mcp server " + show(sname)
+                + " (want [a-z][a-z0-9-]*)")
+        if not isinstance(sentry, dict):
+            die("the template " + template_path + " mcp server " + sname
+                + " is not an object: " + show(sentry))
+        if "command" in sentry or "env" in sentry:
+            die("the template " + template_path + " mcp server " + sname
+                + " must not declare `command` or `env` — apply resolves the command"
+                + " from the magpie binary and nothing needs env")
+        if not (isinstance(sentry.get("args"), list) and sentry["args"]
+                and all(isinstance(a, str) and a for a in sentry["args"])):
+            die("the template " + template_path + " mcp server " + sname
+                + " needs a non-empty `args` list of strings: " + show(sentry.get("args")))
+        if "toolExposure" in sentry:
+            te = sentry["toolExposure"]
+            if not isinstance(te, dict) or not te:
+                die("the template " + template_path + " mcp server " + sname
+                    + " has a toolExposure that is not a non-empty object: " + show(te))
+            for tool, mode in te.items():
+                if mode not in MCP_EXPOSURES:
+                    die("the template " + template_path + " mcp server " + sname
+                        + " toolExposure " + tool + " is " + show(mode) + " (want one of "
+                        + ", ".join(MCP_EXPOSURES) + ")")
+
 def read_live_obj():
     # Missing live file = zero providers (fresh host). A magpie-writable file is
     # never rewritten here, so an unreadable one is reported, not repaired.
@@ -289,6 +343,49 @@ def read_live_groups():
                 + " with an item that is not a string: " + show(g["members"]))
         out[g["id"]] = g
     return out
+
+def setting_value(v):
+    # What `magpie settings set` takes: on|off for a switch, the bare text, and
+    # JSON for an object or list.
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, str):
+        return v
+    return json.dumps(v, separators=(",", ":"))
+
+def read_setting(key):
+    # --json is typed (true/false, numbers, strings); without it a switch prints
+    # on/off and text arrives quoted, which cannot be told from a word.
+    rc, out, err = magpie(["settings", "get", key, "--json"])
+    if rc != 0:
+        failed("settings get " + key, rc, err)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        die("`magpie settings get " + key + " --json` did not print JSON: " + tail(out))
+
+GOV_PROBE = {
+    "accountsDiscovery": ("accounts", "discovery"),
+    "sessionsRead": ("sessions", "read"),
+}
+
+def read_governance(key):
+    args = GOV_PROBE[key]
+    rc, out, err = magpie(list(args))
+    if rc != 0:
+        failed(" ".join(args), rc, err)
+    if key == "accountsDiscovery":
+        # one prose line: account discovery is on, then what it reads
+        m = re.search(r"discovery is (on|off)", out)
+        if not m:
+            die("`magpie accounts discovery` printed no on/off state: " + tail(out))
+        return m.group(1)
+    # `sessions read` prints one `on|off <agent>` line per agent; none read is off.
+    states = [m.group(1) for m in (re.match(r"\s*(on|off)\s+\S", l)
+                                   for l in out.splitlines()) if m]
+    if not states:
+        die("`magpie sessions read` listed no agent state: " + tail(out))
+    return "on" if "on" in states else "off"
 
 def group_slug(name):
     # Same slug magpie makes for a group name when it creates the id.
@@ -384,6 +481,41 @@ def magpie_dir():
     die("`magpie data` printed no `files:` line"
         + (": " + tail(err) if err.strip() else ""))
 
+def write_atomic(path, text):
+    # Temp file in the target directory, then rename: a torn write can never
+    # leave a half-written client file for an agent to start on.
+    d = os.path.dirname(path) or "."
+    try:
+        os.makedirs(d, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=".magpie-apply-", suffix=".tmp")
+    except OSError as exc:
+        die("cannot write " + path + ": " + str(exc))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        die("cannot write " + path + ": " + str(exc))
+
+def read_mcp_file(path):
+    # MCP client files are host-local and written by the agent itself; a symlink
+    # means someone stowed one, and an unparsable one is reported, never rebuilt.
+    if os.path.islink(path):
+        die("refusing to write " + path + " — it is a symlink; MCP client files are"
+            + " host-local and never stowed")
+    if not os.path.exists(path):
+        return {}
+    obj = load_json(path, "MCP client file")
+    if not isinstance(obj, dict):
+        die("the MCP client file " + path + " is not a JSON object — fix or remove it by hand")
+    return obj
+
 live_path = os.path.join(magpie_dir(), "providers.json")
 
 changed = False
@@ -393,6 +525,107 @@ def report(msg):
 
 live = index(read_live())
 live_groups = read_live_groups()
+
+if PROMOTE:
+    # The other direction: live edits made in the magpie UI become the new tracked
+    # intent. Reads live, writes only the template; never touches magpie state.
+    new_providers = []
+    for entry in providers:
+        pid = entry["id"]
+        rec = live.get(pid)
+        if rec is None:
+            continue
+        out = {"id": pid, "preset": rec.get("preset") or entry["preset"]}
+        if isinstance(rec.get("name"), str) and rec["name"]:
+            out["name"] = rec["name"]
+        if entry.get("keyEnv"):
+            out["keyEnv"] = entry["keyEnv"]
+        if isinstance(rec.get("models"), list) and rec["models"]:
+            out["models"] = list(rec["models"])
+        if isinstance(rec.get("fallback"), list) and rec["fallback"]:
+            out["fallback"] = list(rec["fallback"])
+        new_providers.append(out)
+    new_groups = []
+    for gid in sorted(live_groups):
+        g = live_groups[gid]
+        if gid.startswith("auto/"):
+            continue
+        routing = g.get("routing")
+        members = g.get("members")
+        if not isinstance(g.get("name"), str) or not g["name"]:
+            die("live group " + gid + " has no name to promote: " + show(g.get("name")))
+        if routing not in GROUP_ROUTINGS:
+            die("live group " + gid + " has routing " + show(routing)
+                + " which the template rejects (want one of " + ", ".join(GROUP_ROUTINGS)
+                + ") — change it in the UI or by hand first")
+        if not (isinstance(members, list) and members
+                and all(isinstance(m, str) and m for m in members)):
+            die("live group " + gid + " has no members to promote: " + show(members))
+        new_groups.append({"id": gid, "name": g["name"], "models": list(members),
+                           "routing": routing})
+    new_settings = {}
+    for skey, want in settings.items():
+        typ = SETTING_TYPES[skey]
+        cur = read_setting(skey)
+        if cur is None and typ in (dict, list):
+            cur = typ()
+        if not isinstance(cur, typ):
+            die("live setting " + skey + " is " + show(cur)
+                + " which is not the template type " + typ.__name__ + " — change it in the UI first")
+        new_settings[skey] = cur
+    new_gov = {}
+    for gkey in governance:
+        new_gov[gkey] = read_governance(gkey)
+    new = {"providers": new_providers, "groups": new_groups,
+           "settings": new_settings, "governance": new_gov}
+    if "mcp" in template:
+        new["mcp"] = mcp
+    changed = False
+    for key, idfield in (("providers", "id"), ("groups", "id")):
+        olds = {i[idfield]: i for i in (template.get(key) or [])
+                if isinstance(i, dict) and idfield in i}
+        news = {i[idfield]: i for i in new[key]}
+        for iid in news:
+            if iid not in olds:
+                report("promote: " + key[:-1] + " " + iid + " added")
+                changed = True
+            elif olds[iid] != news[iid]:
+                report("promote: " + key[:-1] + " " + iid + " changed")
+                changed = True
+        for iid in olds:
+            if iid not in news:
+                report("promote: " + key[:-1] + " " + iid + " dropped (not in live)")
+                changed = True
+    for key in ("settings", "governance"):
+        olds = template.get(key) or {}
+        news = new[key]
+        for kk in news:
+            if kk not in olds:
+                report("promote: " + key[:-1] + " " + kk + " added " + show(news[kk]))
+                changed = True
+            elif olds[kk] != news[kk]:
+                report("promote: " + key[:-1] + " " + kk + " " + show(olds[kk]) + " -> "
+                       + show(news[kk]))
+                changed = True
+        for kk in olds:
+            if kk not in news:
+                report("promote: " + key[:-1] + " " + kk + " dropped (not in live)")
+                changed = True
+    for pid in sorted(set(live) - {p["id"] for p in providers}):
+        report("promote: live-only provider " + pid + " not promoted — declare it in the"
+               + " template by hand if it should be tracked")
+    if not changed:
+        print("magpie-apply: converged — the template already matches live magpie state ("
+              + template_path + ")")
+        sys.exit(0)
+    if DRY:
+        print("magpie-apply: --promote --dry-run — template left untouched (" + template_path + ")")
+        sys.exit(1)
+    write_atomic(template_path, json.dumps(new, indent=2, ensure_ascii=False) + "\n")
+    print("magpie-apply: promoted live magpie state into " + template_path
+          + " — review with: git -C " + find_repo(template_path) + " diff base/magpie/desired.json")
+    sys.exit(0)
+
 # Preflight group creation before any mutating call: magpie derives a new
 # group id from its name and replaces an existing group with that name.
 for entry in groups:
@@ -511,26 +744,6 @@ for entry in groups:
         report("group " + gid + " " + ", ".join(drifted) + " updated")
         changed = True
 
-def setting_value(v):
-    # What `magpie settings set` takes: on|off for a switch, the bare text, and
-    # JSON for an object or list.
-    if isinstance(v, bool):
-        return "on" if v else "off"
-    if isinstance(v, str):
-        return v
-    return json.dumps(v, separators=(",", ":"))
-
-def read_setting(key):
-    # --json is typed (true/false, numbers, strings); without it a switch prints
-    # on/off and text arrives quoted, which cannot be told from a word.
-    rc, out, err = magpie(["settings", "get", key, "--json"])
-    if rc != 0:
-        failed("settings get " + key, rc, err)
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError:
-        die("`magpie settings get " + key + " --json` did not print JSON: " + tail(out))
-
 for skey, want in settings.items():
     cur = read_setting(skey)
     # shortcut: --json renders an empty object or list as null, which is the only
@@ -547,29 +760,6 @@ for skey, want in settings.items():
     report("setting " + skey + " set to " + setting_value(want))
     changed = True
 
-GOV_PROBE = {
-    "accountsDiscovery": ("accounts", "discovery"),
-    "sessionsRead": ("sessions", "read"),
-}
-
-def read_governance(key):
-    args = GOV_PROBE[key]
-    rc, out, err = magpie(list(args))
-    if rc != 0:
-        failed(" ".join(args), rc, err)
-    if key == "accountsDiscovery":
-        # one prose line: account discovery is on, then what it reads
-        m = re.search(r"discovery is (on|off)", out)
-        if not m:
-            die("`magpie accounts discovery` printed no on/off state: " + tail(out))
-        return m.group(1)
-    # `sessions read` prints one `on|off <agent>` line per agent; none read is off.
-    states = [m.group(1) for m in (re.match(r"\s*(on|off)\s+\S", l)
-                                   for l in out.splitlines()) if m]
-    if not states:
-        die("`magpie sessions read` listed no agent state: " + tail(out))
-    return "on" if "on" in states else "off"
-
 for gkey, want in governance.items():
     if read_governance(gkey) == want:
         continue
@@ -583,6 +773,45 @@ for gkey, want in governance.items():
     report("governance " + gkey + " set to " + want)
     changed = True
 
+if mcp_clients and mcp_servers:
+    which = shutil.which("magpie")
+    if not which:
+        die("cannot resolve the magpie binary to register the MCP servers")
+    cmd = os.path.realpath(which)
+    home = os.path.expanduser("~")
+    for client in mcp_clients:
+        if client == "pi":
+            path = os.path.join(home, ".pi", "agent", "mcp.json")
+        else:
+            path = os.path.join(home, ".claude.json")
+        for sname, sentry in mcp_servers.items():
+            if client == "pi":
+                entry = {"command": cmd, "args": list(sentry["args"])}
+                if "toolExposure" in sentry:
+                    entry["toolExposure"] = dict(sentry["toolExposure"])
+            else:
+                # Claude Code has no toolExposure; its stdio shape carries a type
+                # and an env map (measured live 2026-12-17).
+                entry = {"type": "stdio", "command": cmd,
+                         "args": list(sentry["args"]), "env": {}}
+            obj = read_mcp_file(path)
+            servers = obj.get("mcpServers")
+            if servers is None:
+                servers = {}
+            if not isinstance(servers, dict):
+                die("the MCP client file " + path + " has a `mcpServers` that is not"
+                    + " an object — fix it by hand")
+            cur = servers.get(sname)
+            if cur == entry:
+                continue
+            report("mcp " + client + " " + sname
+                   + (" updated" if cur is not None else " added"))
+            changed = True
+            if not DRY:
+                servers[sname] = entry
+                obj["mcpServers"] = servers
+                write_atomic(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
+
 if not changed:
     print("magpie-apply: converged — live magpie state matches the template (providers.json: "
           + live_path + ")")
@@ -592,17 +821,20 @@ if DRY:
     sys.exit(1)
 sys.exit(0)
 '
-    command python3 -c "$py" "$template_path" "$dry_flag"
+    command python3 -c "$py" "$template_path" "$dry_flag" "$promote_flag"
 end
 
-function magpie-apply --description 'Apply the tracked magpie template (providers, groups, settings, governance) to the live magpie state'
+function magpie-apply --description 'Apply the tracked magpie template (providers, groups, settings, governance, mcp) to live magpie state, or promote live edits back'
     set -l dry 0
+    set -l promote 0
     for arg in $argv
         switch $arg
             case -n --dry-run
                 set dry 1
+            case --promote
+                set promote 1
             case -h --help
-                echo 'Usage: magpie-apply [-n|--dry-run]'
+                echo 'Usage: magpie-apply [-n|--dry-run] [--promote]'
                 return 0
             case '*'
                 echo "magpie-apply: unknown argument: $arg" >&2
@@ -629,5 +861,5 @@ function magpie-apply --description 'Apply the tracked magpie template (provider
         return 1
     end
 
-    __magpie_apply "$template" "$dry"
+    __magpie_apply "$template" "$dry" "$promote"
 end

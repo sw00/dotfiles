@@ -201,6 +201,14 @@ summaries, when requested, use the daily-driver model. The obsolete OpenRouter
 provider registration is gone; the direct Go escape hatch above is the only
 direct vendor entry in the curated picker.
 
+`models.json` deliberately clamps three groups below the gateway's own catalog
+(which serves 1M context for all three): `spill-deepseek-v4.1-flash` 420k
+context and 32k output, `spill-glm-5.3` 400k and 32k, `spill-glm-5.3-flash` 500k
+and 128k. Costs and reasoning levels mirror magpie's `/v1/models` catalog
+verbatim, so a price change upstream is a `models.json` edit, not runtime
+discovery. `check.sh` pins the clamps written twice (deepseek group vs the
+direct `opencode-go` override, hy4-flash cost) so the copies cannot split.
+
 ## Claude Code bridge
 
 Premium turns run through `npm:pi-claude-bridge`: it drives the installed

@@ -21,7 +21,7 @@
         "color": "emerald",
         "provider": "pi",
         "thinkingOptionId": "high",
-        "notes": "Default pi entrypoint; inherits pi's magpie spillover default and role roster. Escalate to oracle for high complexity, uncertainty or blast radius; pair with a navigator when tight feedback helps."
+        "notes": "Pi harness; model intent lives in pi's settings template, the role roster in base/pi/README.md and the escalation policy in AGENTS.md."
       }
     ],
     "cors": {
@@ -35,6 +35,24 @@
   },
   "app": {
     "baseUrl": "https://app.paseo.sh"
+  },
+  "pluginsEnabled": true,
+  "plugins": {
+    "follow-up": {
+      "source": "directory",
+      "path": "/Users/sett/.paseo/plugins/follow-up/3a271379-4798-413e-ac4a-307126ba71c9/node_modules/paseo-follow-up",
+      "enabled": true
+    },
+    "beautiful-chat": {
+      "source": "directory",
+      "path": "/Users/sett/.paseo/plugins/beautiful-chat/35f7d596-1c05-4d42-8265-826879afdcc6/checkout",
+      "enabled": true
+    },
+    "send-to-paseo": {
+      "source": "directory",
+      "path": "/Users/sett/.paseo/plugins/send-to-paseo/a4816f1b-35e4-45ea-98a9-fa17aea309b0/node_modules/send-to-paseo",
+      "enabled": true
+    }
   },
   "agents": {
     "providers": {
