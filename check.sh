@@ -5103,7 +5103,7 @@ check "safety: every L3 rulebook ref is pinned to a 40-hex commit" \
     python3 -c "
 import json, re, sys
 # A bare name is a LOCAL source (kubectl, dotfiles-rules) and needs no pin; only a
-# remote `owner/repo#ref/name` does.
+# remote owner/repo#ref/name does.
 bad = []
 for path in sys.argv[1:]:
     try:

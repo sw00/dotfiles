@@ -504,7 +504,7 @@ or the `upstream pi:` line.
 | pi-bolt | second rollback (decision C2) | self-managed | `agents-update` |
 | node 22 (≥22.13) | runs TS extensions and L3 | mise `"22"` | mise |
 | pi-hypa | tokens and latency (replace mode) | settings `packages` | `pi update --extensions` |
-| cc-safety-net | L3 | exact npm (`2.7.14`) | `agents-update` |
+| cc-safety-net | L3 | exact npm (`2.8.1`) | `agents-update` |
 | gitleaks | L4 corpus | mise `latest` (`aqua:gitleaks/gitleaks`) | `mise upgrade` |
 | nono | kernel FS boundary (declared, not attached; admitted conditionally) | exact, `github:` (`0.82.0`, `base/mise/.config/mise/config.toml`) | deliberate `mise upgrade --bump`, paired with the smoke pass |
 

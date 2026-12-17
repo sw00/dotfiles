@@ -66,6 +66,7 @@ test("denies magpie's runtime provider store and its backup", () => {
   assert.equal(isSecretPath("~/.config/magpie/providers.json.bak", cwd), true, "backup");
   assert.equal(isSecretPath("../.config/magpie/providers.json", cwd), true, "relative from repo");
   assert.equal(isSecretPath("@~/.config/magpie/providers.json", cwd), true, "@-prefixed");
+  assert.equal(isSecretPath(join(homedir(), ".config", "MAGPIE", "PROVIDERS.JSON"), cwd), true, "case variant");
 });
 
 test("allows other magpie files and providers.json outside magpie's config dir", () => {
