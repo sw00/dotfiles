@@ -59,6 +59,37 @@ test(".. does not escape the check, and escaping it is not a false positive", ()
   assert.equal(isSecretPath("secrets/../base/fish/config.fish", cwd), false, "a path that leaves secrets/ is not secret");
 });
 
+test("denies magpie's runtime provider store and its backup", () => {
+  const store = join(homedir(), ".config", "magpie", "providers.json");
+  assert.equal(isSecretPath(store, cwd), true, "absolute");
+  assert.equal(isSecretPath("~/.config/magpie/providers.json", cwd), true, "home-relative");
+  assert.equal(isSecretPath("~/.config/magpie/providers.json.bak", cwd), true, "backup");
+  assert.equal(isSecretPath("../.config/magpie/providers.json", cwd), true, "relative from repo");
+  assert.equal(isSecretPath("@~/.config/magpie/providers.json", cwd), true, "@-prefixed");
+});
+
+test("allows other magpie files and providers.json outside magpie's config dir", () => {
+  for (const p of [
+    "~/.config/magpie/settings.json",
+    "~/.config/magpie/logins.json",
+    "/tmp/magpie/providers.json",
+    "base/magpie/providers.json",
+  ]) {
+    assert.equal(isSecretPath(p, cwd), false, p);
+  }
+});
+
+test("the magpie-store block reason names the store and leaks no value", () => {
+  const call = secretPathBlock("hypa_read", { path: "~/.config/magpie/providers.json" }, cwd);
+  assert.ok(call, "expected a block");
+  assert.match(call.reason, /^secret-path: blocked/);
+  assert.match(call.reason, /magpie/);
+  assert.match(call.reason, /providers\.json/);
+  assert.equal(call.reason.includes("\n"), false);
+  const planted = "sk-PLANTED-0d1e2f3a";
+  assert.equal(Object.values(call).some((v) => String(v).includes(planted)), false);
+});
+
 test("a leading @ is stripped the way pi strips it, so it cannot smuggle a secret path past", () => {
   // pi strips one leading `@` before opening a file (core/tools/path-utils.js,
   // stripAtPrefix: true). A gate that does not strip it sees a component `@secrets`
@@ -167,5 +198,10 @@ test("the extension registers a tool_call handler that blocks a secrets/ read", 
 
   const blocked = await handler({ toolName: "hypa_read", input: { path: "secrets/env.fish" } }, ctx);
   assert.ok(blocked && (blocked as { block?: unknown }).block === true, "a secrets/ read is blocked");
+  const magpie = await handler(
+    { toolName: "hypa_read", input: { path: "~/.config/magpie/providers.json" } },
+    ctx,
+  );
+  assert.ok(magpie && (magpie as { block?: unknown }).block === true, "a magpie store read is blocked");
   assert.equal(await handler({ toolName: "read", input: { path: "README.md" } }, ctx), undefined, "an ordinary read passes");
 });

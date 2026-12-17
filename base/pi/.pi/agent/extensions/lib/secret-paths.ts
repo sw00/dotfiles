@@ -15,7 +15,10 @@
  * pre-commit hook, which scan with exactly that command.
  *
  * The rule, and nothing wider: a path resolving under a directory named
- * `secrets` is a credential store, except the basenames in SECRET_ALLOWLIST.
+ * `secrets` is a credential store, except the basenames in SECRET_ALLOWLIST;
+ * and the exact files `~/.config/magpie/providers.json` (plus its `.bak`
+ * sibling) are magpie's provider credential store, which L3's policy also
+ * denies on the shell (`secret_protection.deny_paths`).
  * Component matching is exact and case-insensitive — `secrets/`, `SECRETS/`
  * (APFS usually resolves both to the same inode) are secret paths, while
  * `secrets-notes.md`, `notsecrets/x` and a bare `env.fish` outside one are not.
@@ -46,10 +49,17 @@
  */
 
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 /** The directory name that marks a credential store, matched as a component. */
 export const SECRETS_DIRNAME = "secrets";
+
+/** Magpie's runtime provider store (and its automatic backup) in the user config dir. */
+export const MAGPIE_CONFIG_DIR = resolve(homedir(), ".config", "magpie");
+export const MAGPIE_CREDENTIAL_FILES = ["providers.json", "providers.json.bak"] as const;
+const MAGPIE_CREDENTIAL_SET: ReadonlySet<string> = new Set(
+  MAGPIE_CREDENTIAL_FILES.map((name) => name.toLowerCase()),
+);
 
 /**
  * Basenames readable even under `secrets/`. `leak-patterns` is the identifier
@@ -103,20 +113,10 @@ export function isFilePathTool(name: string): boolean {
  * path, or a relative path with no usable cwd.
  */
 export function isSecretPath(path: string, cwd: string): boolean {
-  if (typeof path !== "string") return true;
+  const abs = resolvedPath(path, cwd);
+  if (abs === null) return true;
 
-  const expanded = expandHome(path);
-  if (typeof cwd !== "string" || cwd.length === 0) {
-    // An absolute path needs no anchor, so it is still decidable.
-    if (!isAbsolute(expanded)) return true;
-  }
-
-  let abs: string;
-  try {
-    abs = isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded);
-  } catch {
-    return true; // cannot resolve to decide ⇒ fail closed
-  }
+  if (isMagpieCredentialAbs(abs)) return true;
 
   const parts = abs
     .split(SEPARATORS)
@@ -125,6 +125,34 @@ export function isSecretPath(path: string, cwd: string): boolean {
 
   if (!parts.includes(SECRETS_DIRNAME)) return false;
   return !ALLOW.has(parts[parts.length - 1] ?? "");
+}
+
+/** True when `path` resolves to magpie's runtime provider store or its backup. */
+export function isMagpieCredentialPath(path: string, cwd: string): boolean {
+  if (typeof path !== "string") return false;
+  const abs = resolvedPath(path, cwd);
+  return abs !== null && isMagpieCredentialAbs(abs);
+}
+
+function isMagpieCredentialAbs(abs: string): boolean {
+  return (
+    dirname(abs).toLowerCase() === MAGPIE_CONFIG_DIR.toLowerCase() &&
+    MAGPIE_CREDENTIAL_SET.has(basename(abs).toLowerCase())
+  );
+}
+
+function resolvedPath(path: string, cwd: string): string | null {
+  if (typeof path !== "string") return null;
+  const expanded = expandHome(path);
+  if (typeof cwd !== "string" || cwd.length === 0) {
+    // An absolute path needs no anchor, so it is still decidable.
+    if (!isAbsolute(expanded)) return null;
+  }
+  try {
+    return isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded);
+  } catch {
+    return null; // cannot resolve to decide ⇒ fail closed
+  }
 }
 
 /**
@@ -147,7 +175,10 @@ export function secretPathBlock(
   const path = (input as { path?: unknown } | null | undefined)?.path;
   if (typeof path !== "string") return null;
   if (!isSecretPath(path, cwd)) return null;
-  return { block: true, reason: reasonFor(toolName, path) };
+  return {
+    block: true,
+    reason: isMagpieCredentialPath(path, cwd) ? magpieReasonFor(toolName, path) : reasonFor(toolName, path),
+  };
 }
 
 /**
@@ -162,6 +193,15 @@ function reasonFor(toolName: string, path: string): string {
     `from there into whatever is published next. The only readable basename there is ` +
     `${SECRET_ALLOWLIST.join(", ")} (the scanners' identifier corpus, which holds no credentials). ` +
     `To use a value, run one command in a shell with \`creds <cmd>\`.`
+  );
+}
+
+function magpieReasonFor(toolName: string, path: string): string {
+  return (
+    `secret-path: blocked — ${toolName} on ${label(path)}. This is magpie's provider credential store ` +
+    `(providers.json or its .bak sibling): reading it puts every provider key in the transcript, and ` +
+    `from there into whatever is published next. Inspect providers with \`magpie providers\` (it masks ` +
+    `keys); rotate keys through the shell, never by reading the store.`
   );
 }
 

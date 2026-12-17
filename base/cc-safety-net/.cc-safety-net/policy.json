@@ -1,6 +1,27 @@
 {
   "version": 1,
   "safety": {
-    "level": "standard"
+    "level": "standard",
+    "overrides": {}
+  },
+  "workflow": {
+    "worktree_mode": false
+  },
+  "destructive_command_protection": {
+    "enabled": true,
+    "overrides": {},
+    "allow_paths": []
+  },
+  "secret_protection": {
+    "enabled": true,
+    "overrides": {},
+    "deny_paths": [
+      "~/.config/magpie/providers.json",
+      "~/.config/magpie/providers.json.bak"
+    ],
+    "allow_paths": []
+  },
+  "audit": {
+    "retention_days": 30
   }
 }

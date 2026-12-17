@@ -1882,7 +1882,7 @@ check "pi: the L2 infra write gate stays removed (cc-safety-net owns the CLIs)" 
 _TS_PIN_PUBLISH_SCAN=33
 _TS_PIN_PUBLISH_GUARD=18
 # L2's file-tool half: the secret-path predicate and the tool list it gates.
-_TS_PIN_SECRET_PATHS=15
+_TS_PIN_SECRET_PATHS=18
 # Dispatch-only: the extension is driven by a fake `pi`, so no case needs a tmux server.
 _TS_PIN_SETTLE_NOTIFY=6
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
@@ -5083,6 +5083,18 @@ check_has "safety: L3 declares the hypa shell tool (its promotion to a command)"
 # which is how the deletion of L2's KUBECTL verb table went unnoticed the first time.
 check_has "safety: L3 declares the local kubectl rulebook (no official one exists)" \
     '"kubectl"' "$_CCSN_RULE"
+# Magpie's provider store holds both OpenCode keys; the user policy adds it (and
+# its automatic .bak sibling) to secret_protection.deny_paths, so the shell
+# analyzer refuses reads even after `cd` or inside a Python -c string. The policy
+# is proposal-only for agents; check.sh asserts the tracked source and the
+# library's decision, not a live edit.
+check "safety: L3 policy denies magpie's provider store and its backup" \
+    python3 -c '
+import json, sys
+paths = json.load(open(sys.argv[1])).get("secret_protection", {}).get("deny_paths", [])
+want = {"~/.config/magpie/providers.json", "~/.config/magpie/providers.json.bak"}
+sys.exit(0 if want.issubset(paths) else 1)
+' "$_CCSN_BASE/policy.json"
 check_not "safety: L3 pins its rulebooks (no floating #main/#master/#HEAD)" \
     '#\((main|master|HEAD)\)' "$_CCSN_RULE"
 check_not "safety: L3 project rules pin their rulebook too" \
@@ -5185,10 +5197,36 @@ const deny = checkCommand({ command: "git reset --hard", cwd: process.env.HOME }
 const allow = checkCommand({ command: "ls", cwd: process.env.HOME });
 process.exit(deny.kind === "deny" && allow.kind === "allow" ? 0 : 1);
 ' "$_CCSN_INSTALLED"
+        # Drive the policy through the installed library with a throwaway
+        # CC_SAFETY_NET_HOME, so this asserts the shipped deny_paths and the
+        # analyzer's cd/relative handling without depending on live policy apply.
+        _CCSN_POLICY_TMP=$(mktemp -d)
+        mkdir -p "$_CCSN_POLICY_TMP/rules"
+        printf '%s\n' '{"version":1,"rules":[],"transparent_wrappers":[],"command_tools":["hypa_shell"]}' \
+            > "$_CCSN_POLICY_TMP/rules/rule.json"
+        cp "$_CCSN_BASE/policy.json" "$_CCSN_POLICY_TMP/policy.json"
+        check_full "safety: L3 denies shell reads of magpie's provider store and backup" \
+            env CC_SAFETY_NET_HOME="$_CCSN_POLICY_TMP" node --input-type=module -e '
+import { pathToFileURL } from "node:url";
+const { checkCommand } = await import(pathToFileURL(`${process.argv[1]}/dist/api.js`).href);
+const home = process.env.HOME;
+const store = `${home}/.config/magpie/providers.json`;
+const deny = [
+  "cd ~/.config/magpie && cat providers.json",
+  `python3 -c "print(open(\x27${store}\x27).read())"`,
+  `cat ${store}.bak`,
+];
+const ok = deny.every((command) => checkCommand({ command, cwd: home }).kind === "deny")
+  && checkCommand({ command: "magpie providers", cwd: home }).kind === "allow";
+process.exit(ok ? 0 : 1);
+' "$_CCSN_INSTALLED"
+        rm -rf "$_CCSN_POLICY_TMP"
     else
         _skip "safety: the installed cc-safety-net matches the pinned version" \
             "no installed copy under ~/.pi/agent/npm (pi install it from the settings package)"
         _skip "safety: L3 library denies 'git reset --hard' and allows 'ls'" \
+            "cc-safety-net is not installed under ~/.pi/agent/npm"
+        _skip "safety: L3 denies shell reads of magpie's provider store and backup" \
             "cc-safety-net is not installed under ~/.pi/agent/npm"
     fi
 else
@@ -5197,6 +5235,8 @@ else
     _skip "safety: the installed cc-safety-net matches the pinned version" \
         "L3 config is not stowed, so the layer is not installed on this host"
     _skip "safety: L3 library denies 'git reset --hard' and allows 'ls'" \
+        "L3 config is not stowed, so the layer is not installed on this host"
+    _skip "safety: L3 denies shell reads of magpie's provider store and backup" \
         "L3 config is not stowed, so the layer is not installed on this host"
 fi
 

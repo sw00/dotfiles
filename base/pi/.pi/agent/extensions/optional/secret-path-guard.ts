@@ -13,6 +13,8 @@
  * store is not something a human should be able to approve into the transcript, and
  * L3's rules are themselves agent-editable. So this gate stays, on the FILE tools
  * rather than the shell — no mode, no confirm (docs/AGENT-SAFETY.md §2 L2, §2.1a).
+ * It denies a `secrets/` directory and magpie's `~/.config/magpie/providers.json`
+ * (plus `.bak`); the shell copies of both stores are L3's policy instead.
  *
  * It is blind to shell commands by design: shell access to a credential file is L3's
  * business, and this repo's own scanners run `grep secrets/leak-patterns`.

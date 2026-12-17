@@ -9,7 +9,9 @@ settings that govern updates and redaction, and the two governance switches
 Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
 and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
 would put symlinks under a directory the app rewrites. `secrets/` sets the precedent
-for a tracked, non-stowed repo directory.
+for a tracked, non-stowed repo directory. `providers.json` and its `.bak` sibling are
+credentials: the pi file tools deny both, and cc-safety-net's `secret_protection.deny_paths`
+denies shell reads; use `magpie providers` for the masked view.
 
 ## Ownership map (one writer per file)
 
