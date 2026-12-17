@@ -46,7 +46,7 @@
     "beautiful-chat": {
       "source": "directory",
       "path": "/Users/sett/.paseo/plugins/beautiful-chat/35f7d596-1c05-4d42-8265-826879afdcc6/checkout",
-      "enabled": true
+      "enabled": false
     },
     "send-to-paseo": {
       "source": "directory",
