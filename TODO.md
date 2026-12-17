@@ -21,44 +21,32 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   lighter. Trigger: the next time a value-taking flag is added, or a publish shape is
   missed.
 
-## Open — models: one catalog row, one deferred gateway decision
+## Open — models: one catalog row, one spillover drill
 
-- [ ] **Drop the `hy4-flash` rows from `base/pi/.pi/agent/models.json` once PiG
-  catches up.** PiG 0.9.0 carries pi 1.7.0's bundled catalog, which lists
-  `hy4-flash-free` (retired server-side) and not `hy4-flash`, so
-  `--model opencode-go/hy4-flash` fuzzy-matched onto the dead id and the plan
-  answered 400; `reviewer.md` pins it, so every such subagent failed in PiG
-  sessions. The `models[]` entries add the row back (`c54fb1e`) — three of them now,
-  `auto/hy4-flash`, `opencode-go/hy4-flash` and `opencode-go-2/hy4-flash`. Delete all
-  three when `pig version`'s `upstream pi:` line reports 1.8.0 or later, because 1.8.0
-  ships the row itself: `pi --list-models hy4` before and after, then `bash check.sh`.
-  Measured 2026-12-14: `pig: 0.9.0`, `upstream pi: 1.7.0`; `pi-use status` reports
-  `upstream 1.8.0` as informational only, because PiG pins its Pi base per release.
-- [ ] **Gateway-level model failover (magpie) — deferred by the owner (2026-12-14) to
-  the magpie setup session.** The pi-side fallback stack was deleted 2026-12
-  (`model-switch.ts`: status-driven twins, the text-driven provider hop, `/use`,
-  `/cycle`, `/models`). Decision: nothing in pi replaces it — an unavailable or lapsed
-  provider is handled at the gateway (magpie), not by the harness. Until that lands, a
-  lapsed OpenCode Go subscription means every request 403s until a human changes the
-  model, and `enabledModels` is curated to `opencode-go/*`, so the `opencode` twin is
-  not offered by the picker either. The mechanism is already there:
-  `magpie provider fallback <id> <provider/model>…` ("use these when it's out of quota
-  or down"), and no provider has a fallback configured today. Because it keeps the
-  model id the client asked for, `enabledModels` curation stays correct and the picker
-  needs no change — the same guarantee the deleted `providerFallbacks` block gave.
-  Providers and exposed models now live in `base/magpie/desired.json` (applied by
-  `magpie-apply`; ownership map in `base/magpie/README.md`); fallbacks will join
-  them once one is declared. Next
-  action, in the magpie session: decide per-provider vs per-model, add the
-  `fallback` list to that provider in the template, run `magpie-apply`, then
-  record the outcome in `base/pi/README.md` §Model selection. Autostart is now
-  set by bootstrap per platform (`magpie autostart on` on macOS, `magpie daemon
-  install` on Linux/WSL), so the remaining work is the fallback decision, the
-  free-tier call, then the pi model flip. The template currently mirrors
-  the live providers' `hy4-flash-free` while check.sh's `-free` guard covers pi
-  only — settle that before pi routes through magpie. The harness facts any such
-  work depends on are in `docs/GOTCHAS.md` (`after_provider_response` never fires
-  for a pre-stream HTTP error).
+- [ ] **Drop the direct-provider `hy4-flash` guard row from
+  `base/pi/.pi/agent/models.json` once PiG catches up.** PiG 0.9.0 carries pi
+  1.7.0's bundled catalog, which lists `hy4-flash-free` (retired server-side) and
+  not `hy4-flash`, so `--model opencode-go/hy4-flash` fuzzy-matched onto the dead
+  id and the plan answered 400; `reviewer.md` pins it, so every such subagent
+  failed in PiG sessions. The `opencode-go` provider's `models[]` entry adds the
+  row back (`c54fb1e`); the `magpie` spill groups are explicit `models.json`
+  entries and do not depend on PiG's catalog. Delete the `opencode-go/hy4-flash`
+  row when `pig version`'s `upstream pi:` line reports 1.8.0 or later, because
+  1.8.0 ships the row itself: `pi --list-models hy4` before and after, then
+  `bash check.sh`. Measured 2026-12-17: `pig: 0.9.0`, `upstream pi: 1.7.0`;
+  `pi-use status` reports `upstream 1.8.0` as informational only, because PiG
+  pins its Pi base per release.
+- [ ] **Quota spillover has no forced 403/429 drill.** Gateway-level failover
+  landed 2026-12-17: five `spill-*` groups in `base/magpie/desired.json` list
+  `opencode-go-personal/<model>` then `opencode-go-work/<model>` with
+  `routing: order`; pi's default is `magpie/group/spill-deepseek-v4.1-flash`
+  and `enabledModels` is those five groups plus direct
+  `opencode-go/deepseek-v4.1-flash` as the terminal escape hatch
+  (`base/pi/.pi/agent/settings.desired.json`). Requests have been served by
+  Personal and both direct providers answered 200, but no exhausted quota has
+  forced a Personal -> Work spill. Trigger: before relying on spillover after a
+  quota reset or model change, or on the next magpie routing edit; force one
+  403/429 and record the traversed provider in `docs/STACK.md`.
 
 ## Deferred — judgment, not blocked
 
