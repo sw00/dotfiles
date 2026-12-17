@@ -1,9 +1,10 @@
 # magpie gateway config
 
 Tracked intent for the magpie gateway: which providers exist, which models they
-expose, their fallbacks, the settings that govern updates and redaction, and the
-two governance switches (accounts discovery, sessions read). `magpie-apply` (in
-`base/fish`) reads `desired.json` and drives the magpie CLI to match it.
+expose, their route groups (the personal-first OpenCode spillover order), the
+settings that govern updates and redaction, and the two governance switches
+(accounts discovery, sessions read). `magpie-apply` (in `base/fish`) reads
+`desired.json` and drives the magpie CLI to match it.
 
 Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
 and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
@@ -14,7 +15,7 @@ for a tracked, non-stowed repo directory.
 
 | owner | files |
 |---|---|
-| this template | providers, exposed models, fallbacks; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); later groups, search, plugins |
+| this template | providers, exposed models, fallbacks, routing groups; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); later search, plugins |
 | magpie | `~/.config/magpie/*` (its own data dir: providers, keys, live settings, accounts, catalog, usage, profiles), the library, library instructions blocks, skill folders |
 | bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux/WSL) |
 | nothing tracks these | skills, accounts and logins, quotas, usage, profiles, window, tray |
@@ -28,8 +29,8 @@ libraries stay off and `~/.agents/skills` keeps owning skills.
 ## Template schema
 
 A top-level object with a `providers` array (required; it may be empty when only
-`settings` and `governance` are declared), plus the optional `settings` and
-`governance` objects. In a provider entry `id` and `preset`
+`groups`, `settings` and `governance` are declared), plus the optional `groups`,
+`settings` and `governance` objects. In a provider entry `id` and `preset`
 are required; the rest are optional, enforced only when declared.
 
 | field | meaning |
@@ -39,7 +40,21 @@ are required; the rest are optional, enforced only when declared.
 | `keyEnv` | name of a var in `secrets/env.fish`, used only when creating the provider |
 | `name` | display name |
 | `models` | exposed model list (non-empty list of strings), compared as a set |
-| `fallback` | non-empty list of `provider/model` refs |
+| `fallback` | non-empty list of `provider/model` or `group/<id>` refs |
+
+A group entry declares one routing group in magpie's top-level `groups` list.
+All four fields are required:
+
+| field | meaning |
+| `id` | the group id; magpie stores it and the gateway exposes the model as `group/<id>` |
+| `name` | display name; `magpie group add` derives the id from this name, so the slug must equal `id` |
+| `models` | non-empty ordered list of provider/model (or `group/<id>`) member refs; order is the routing priority for `routing=order` |
+| `routing` | magpie routing mode (`order` = first member until it cannot answer, then the next) |
+
+The declared groups are the personal-first OpenCode spillover policy: each lists
+`opencode-go-2/...` (Personal) before `opencode-go/...` (Work) and routes with
+`order`, so pi's requested model stays the same while magpie moves capacity from
+Personal to Work when Personal runs out.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.
@@ -62,13 +77,21 @@ The template names env vars, never keys. Rotation is `magpie provider set <id> k
 ## Apply rules
 
 - Partitive: touch only what the template declares, never remove anything. No
-  `provider rm`, no fallback clear; an explicit shorter `models` list DOES replace
-  (shrink) the exposed list, because `provider set <id> models=a,b` replaces the
-  whole list. A declared `models` or `fallback` must be a non-empty list:
-  `{"fallback": []}` can only mean "clear", and `models=` is not a clear — magpie
-  removes the field and resets the exposed list to the preset default (measured:
-  opencode-zen went 2 → 24 models). Either empty list is rejected before any
-  magpie call; omit the field to leave that live field alone.
+  `provider rm`, no fallback clear, no `group rm`; an explicit shorter `models`
+  list DOES replace (shrink) the exposed list, because `provider set <id> models=a,b`
+  replaces the whole list. A declared `models` or `fallback` must be a non-empty
+  list: `{"fallback": []}` can only mean "clear", and `models=` is not a clear —
+  magpie removes the field and resets the exposed list to the preset default
+  (measured: opencode-zen went 2 → 24 models). Either empty list is rejected
+  before any magpie call; omit the field to leave that live field alone.
+- Groups are compared as ordered records: `models` order matters for `order`, so a
+  reorder is drift even though the provider `models` set compare ignores order.
+  An absent group is added with `magpie group add <name> models=… routing=…`.
+  Because a name in use replaces that group, apply preflights that the declared
+  `id` equals the slug of `name` and that no live-only group already uses the
+  name before any mutating call; after the add it also verifies the declared id
+  landed. Drift goes through one `magpie group set <id>` carrying only the
+  changed fields. Live-only groups stay untouched.
 - Settings and governance are partitive the same way: only the keys the template
   declares are read and set, so a provider-only template makes no settings call.
   Settings go through `magpie settings set <key> <value>` — `on`/`off` for a
@@ -102,6 +125,16 @@ request, so a moved binary is a new serving path. Bootstrap never forces
 
 ## Measured CLI facts (do not rediscover)
 
+- magpie 0.1.6157 (updated 2026-12-17 from 0.1.4942) lists 43 Work / 40 Personal
+  OpenCode models; the paid `hy4-flash` appears after the update and is exposed on
+  both providers (`magpie provider models <id> +hy4-flash`). The retired
+  `hy4-flash-free` is no longer in the template.
+- `magpie group add <name> models=a,b routing=order` stores
+  `{"id": <slug(name)>, "name": …, "members": ["a","b"], "routing": "order"}` in
+  the top-level `groups` array of `providers.json`; the gateway lists it as
+  `group/<id>` in `/v1/models`. Found `auto/<model>` groups are never stored.
+- `magpie group set <id> name=… models=a,b routing=…` changes only the named
+  fields; `models=` replaces the whole member list in order.
 - `magpie settings list [--json]` prints every setting with its current value,
   default, type and closed set of choices. `magpie settings get <key> --json` is
   typed (true/false, numbers, strings) and renders an empty object or list as
@@ -125,11 +158,11 @@ request, so a moved binary is a new serving path. Bootstrap never forces
   live state and stops with exit 1 if the id is absent.
 - `magpie provider add <id> preset=…` is rejected: `unknown field "preset"`.
 
-## Free-tier tension
+## Free-tier note
 
-Both live providers expose `hy4-flash-free`, so the template mirrors live state.
-`check.sh`'s `-free` guard covers pi's shared-core config only, not magpie. That is
-the one open judgment call.
+The template no longer exposes `hy4-flash-free` (the 0.1.6157 refresh retired it
+from the live provider list; `hy4-flash` is the paid model both subscriptions
+serve). `check.sh`'s `-free` guard continues to cover pi's shared-core config.
 
 ## Extension point and autostart
 

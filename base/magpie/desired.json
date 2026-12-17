@@ -10,7 +10,7 @@
         "glm-5.3",
         "glm-5.3-flash",
         "hy4",
-        "hy4-flash-free"
+        "hy4-flash"
       ]
     },
     {
@@ -23,8 +23,55 @@
         "glm-5.3",
         "glm-5.3-flash",
         "hy4",
-        "hy4-flash-free"
+        "hy4-flash"
       ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "spill-deepseek-v4.1-flash",
+      "name": "Spill DeepSeek V4.1 Flash",
+      "models": [
+        "opencode-go-2/deepseek-v4.1-flash",
+        "opencode-go/deepseek-v4.1-flash"
+      ],
+      "routing": "order"
+    },
+    {
+      "id": "spill-glm-5.3",
+      "name": "Spill GLM-5.3",
+      "models": [
+        "opencode-go-2/glm-5.3",
+        "opencode-go/glm-5.3"
+      ],
+      "routing": "order"
+    },
+    {
+      "id": "spill-glm-5.3-flash",
+      "name": "Spill GLM-5.3-Flash",
+      "models": [
+        "opencode-go-2/glm-5.3-flash",
+        "opencode-go/glm-5.3-flash"
+      ],
+      "routing": "order"
+    },
+    {
+      "id": "spill-hy4",
+      "name": "Spill Hy4",
+      "models": [
+        "opencode-go-2/hy4",
+        "opencode-go/hy4"
+      ],
+      "routing": "order"
+    },
+    {
+      "id": "spill-hy4-flash",
+      "name": "Spill Hy4 Flash",
+      "models": [
+        "opencode-go-2/hy4-flash",
+        "opencode-go/hy4-flash"
+      ],
+      "routing": "order"
     }
   ],
   "settings": {

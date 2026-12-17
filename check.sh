@@ -2164,24 +2164,38 @@ if training.lower().startswith('no'):
 # every 5 minutes, so pi and the claude CLI rotated the same refresh token.
 # Route B: the bridge inherits Claude Code's own auth and stays INSTALLED for
 # deliberate `--model claude-bridge/...` escalation, but the curated picker is
-# opencode-go only. pi's native `/login` route is third-party-repriced and keeps
-# no credential (docs/GOTCHAS.md), so an `anthropic/*` pin here would 400 or
-# bill extra usage.
+# the five magpie spillover groups plus one direct opencode-go escape hatch. pi's
+# native `/login` route is third-party-repriced and keeps no credential
+# (docs/GOTCHAS.md), so an `anthropic/*` pin here would 400 or bill extra usage.
 check_not "pi settings: pi-claude-auth package removed (migrated to claude-bridge)" \
     'pi-claude-auth' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
 check_has "pi settings: claude-bridge declared as a package" \
     'npm:pi-claude-bridge' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
-check "pi settings: curated picker is opencode-go only (bridge is explicit escalation)" \
-    bash -c "python3 -c \"
+check "pi settings: curated picker is the template's spillover groups plus one direct escape" \
+    python3 -c '
 import json, sys
-s = json.load(open('$DOTFILES/base/pi/.pi/agent/settings.desired.json'))
-bad = [m for m in s.get('enabledModels', []) if not m.startswith('opencode-go/')]
-if bad:
-    sys.stderr.write('non-Go entries in enabledModels: %r\\n' % (bad,))
-    sys.exit(1)
-\""
+s = json.load(open(sys.argv[1]))
+tpl = json.load(open(sys.argv[2]))
+gids = {"magpie/group/" + g["id"] for g in tpl.get("groups", [])}
+want = gids | {"opencode-go/deepseek-v4.1-flash"}
+enabled = s.get("enabledModels", [])
+if len(enabled) != len(set(enabled)):
+    sys.exit("duplicate entries in enabledModels: %r" % (enabled,))
+if set(enabled) != want:
+    sys.exit("enabledModels differs from the curated set: missing=%r extra=%r"
+             % (sorted(want - set(enabled)), sorted(set(enabled) - want)))
+' "$DOTFILES/base/pi/.pi/agent/settings.desired.json" \
+  "$DOTFILES/base/magpie/desired.json"
+check "pi settings: default provider is magpie and default model is the deepseek spillover group" \
+    python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+if s.get("defaultProvider") != "magpie" or s.get("defaultModel") != "group/spill-deepseek-v4.1-flash":
+    sys.exit("default is %r/%r, want magpie/group/spill-deepseek-v4.1-flash"
+             % (s.get("defaultProvider"), s.get("defaultModel")))
+' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
 # Bridge releases BEFORE 0.13.0 wrote `startupNoticeShown` into claude-bridge.json
 # the first time they showed their settings notice — through the stowed symlink,
@@ -3037,6 +3051,65 @@ for k in want:
     if g[k] not in ("on", "off"):
         sys.exit("governance %s is not on/off: %r" % (k, g[k]))
 ' "$_MAGPIE_TEMPLATE"
+check "magpie: template groups are personal-first OpenCode spillover groups with routing=order" \
+    python3 -c '
+import json, re, sys
+tpl = json.load(open(sys.argv[1]))
+gs = tpl.get("groups")
+want = {"spill-deepseek-v4.1-flash", "spill-glm-5.3", "spill-glm-5.3-flash",
+        "spill-hy4", "spill-hy4-flash"}
+
+def slug(name):
+    s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
+    s = re.sub(r"\.{2,}", ".", s)
+    return s.strip("-.")
+
+providers = {}
+for p in tpl.get("providers", []):
+    if isinstance(p, dict) and isinstance(p.get("id"), str):
+        pm = p.get("models")
+        providers[p["id"]] = set(x for x in pm if isinstance(x, str)) if isinstance(pm, list) else None
+
+if not isinstance(gs, list):
+    sys.exit("groups is not a list: %r" % (gs,))
+ids = []
+for g in gs:
+    if not isinstance(g, dict):
+        sys.exit("group entry is not an object: %r" % (g,))
+    for f in ("id", "name", "routing"):
+        if not isinstance(g.get(f), str) or not g[f]:
+            sys.exit("group missing %s: %r" % (f, g))
+    if g["id"] != slug(g["name"]):
+        sys.exit("group id %r is not the slug of its name %r (magpie derives the id on add)"
+                 % (g["id"], g["name"]))
+    if g["routing"] != "order":
+        sys.exit("group %s routing is %r (want order)" % (g["id"], g["routing"]))
+    ms = g.get("models")
+    if not (isinstance(ms, list) and len(ms) == 2
+            and all(isinstance(m, str) for m in ms)):
+        sys.exit("group %s models must be two member refs: %r" % (g["id"], ms))
+    for m in ms:
+        if "/" not in m:
+            sys.exit("group %s member is not provider/model: %r" % (g["id"], m))
+        pid, mid = m.split("/", 1)
+        if pid not in providers:
+            sys.exit("group %s member provider is not declared in the template: %r"
+                     % (g["id"], m))
+        exposed = providers[pid]
+        if exposed is not None and mid not in exposed:
+            sys.exit("group %s member is not an exposed model of %s: %r"
+                     % (g["id"], pid, m))
+    if not ms[0].startswith("opencode-go-2/") or not ms[1].startswith("opencode-go/"):
+        sys.exit("group %s must list Personal then Work: %r" % (g["id"], ms))
+    if ms[0].split("/", 1)[1] != ms[1].split("/", 1)[1]:
+        sys.exit("group %s members are different models: %r" % (g["id"], ms))
+    ids.append(g["id"])
+if len(ids) != len(set(ids)):
+    sys.exit("duplicate group ids: %r" % (ids,))
+if set(ids) != want:
+    sys.exit("declared groups differ from the spillover set: missing=%r extra=%r"
+             % (sorted(want - set(ids)), sorted(set(ids) - want)))
+' "$_MAGPIE_TEMPLATE"
 # The baseline direct provider: no routing-group ids in models.json, and the
 # hy4-flash workaround row stays while PiG 0.9.0 implements pi 1.7.0 (which lists
 # only hy4-flash-free). `magpie pi default` removed magpie's whole provider entry
@@ -3069,6 +3142,40 @@ ids = [m.get("id") for m in models]
 if "hy4-flash" not in ids:
     sys.exit("opencode-go lost the hy4-flash workaround row (PiG 0.9.0 / pi 1.7.0 needs it): %r" % (ids,))
 ' "$_MAGPIE_MODELS"
+check "pi models: magpie provider targets loopback and exposes exactly the template's spillover groups" \
+    python3 -c '
+import json, sys
+p = (json.load(open(sys.argv[1])).get("providers") or {}).get("magpie")
+tpl = json.load(open(sys.argv[2]))
+if not isinstance(p, dict):
+    sys.exit("models.json has no magpie provider")
+if p.get("baseUrl") != "http://127.0.0.1:3425/v1":
+    sys.exit("magpie baseUrl is %r" % (p.get("baseUrl"),))
+if p.get("api") != "openai-completions" or p.get("apiKey") != "magpie":
+    sys.exit("magpie provider api/apiKey drifted: %r/%r" % (p.get("api"), p.get("apiKey")))
+want = {"group/" + g["id"] for g in tpl.get("groups", [])}
+models = p.get("models") or []
+ids = [m.get("id") for m in models]
+if len(ids) != len(set(ids)) or set(ids) != want:
+    sys.exit("magpie models differ from template groups: missing=%r extra=%r"
+             % (sorted(want - set(ids)), sorted(set(ids) - want)))
+' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
+check "pi: every agent model pin names a declared magpie spillover group" \
+    python3 -c '
+import glob, json, sys
+tpl = json.load(open(sys.argv[1]))
+refs = {"magpie/group/" + g["id"] for g in tpl.get("groups", [])}
+bad = []
+for f in sorted(glob.glob(sys.argv[2] + "/agents/*.md")):
+    for line in open(f):
+        if line.startswith("model: "):
+            m = line[len("model: "):].strip()
+            if m not in refs:
+                bad.append(f.rsplit("/", 1)[-1] + " -> " + m)
+            break
+if bad:
+    sys.exit("agent pins not declared as spillover groups: %s" % ", ".join(bad))
+' "$_MAGPIE_TEMPLATE" "$DOTFILES/base/pi/.pi/agent"
 
 check "magpie-apply: function exists in base/fish" test -f "$_MAGPIE_APPLY"
 if command -v fish >/dev/null 2>&1; then
@@ -3092,7 +3199,7 @@ check "magpie-apply: the function file is not git-ignored" \
 # query, not a call). No network, no real magpie.
 read -r -d '' _MAGPIE_STUB <<'PY' || true
 #!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 
 args = sys.argv[1:]
 base = os.environ.get("MAGPIE_STUB_FILES_DIR") or os.path.join(
@@ -3149,7 +3256,32 @@ def save(obj):
         json.dump(obj, f)
 
 
-if args[:2] == ["provider", "add"]:
+def group_slug(name):
+    return re.sub(r"[^a-z0-9.]+", "-", name.lower()).strip("-")
+
+if args[:2] == ["group", "add"]:
+    obj = load()
+    name = args[2]
+    fields = dict(a.split("=", 1) for a in args[3:])
+    gid = os.environ.get("MAGPIE_STUB_GROUP_ID") or group_slug(name)
+    obj.setdefault("groups", []).append({
+        "id": gid, "name": name,
+        "members": fields.get("models", "").split(",") if fields.get("models") else [],
+        "routing": fields.get("routing", "smart")})
+    save(obj)
+elif args[:2] == ["group", "set"]:
+    obj = load()
+    fields = dict(a.split("=", 1) for a in args[3:])
+    for g in obj.get("groups", []):
+        if g.get("id") == args[2]:
+            if "name" in fields:
+                g["name"] = fields["name"]
+            if "models" in fields:
+                g["members"] = fields["models"].split(",")
+            if "routing" in fields:
+                g["routing"] = fields["routing"]
+    save(obj)
+elif args[:2] == ["provider", "add"]:
     obj = load()
     new_id = os.environ.get("MAGPIE_STUB_ADD_ID", args[2])
     obj.setdefault("providers", []).append(
@@ -3284,6 +3416,61 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
             test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
             grep -qx "provider fallback opencode-go opencode-go-2/glm-5.3" "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: group order drift sends one group set with only the drifted field" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"spill-x","name":"Spill X","models":["opencode-go-2/glm-5.3","opencode-go/glm-5.3"],"routing":"order"}]}'\'' '\''{"providers":[],"groups":[{"id":"spill-x","name":"Spill X","members":["opencode-go/glm-5.3","opencode-go-2/glm-5.3"],"routing":"order"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "group set spill-x models=opencode-go-2/glm-5.3,opencode-go/glm-5.3" "$d/calls" || exit 1
+            grep -q '\''"members": \["opencode-go-2/glm-5.3", "opencode-go/glm-5.3"\]'\'' "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: -n reports an absent group without mutation, then apply adds it and keeps live-only groups" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"spill-new","name":"Spill New","models":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'' '\''{"providers":[],"groups":[{"id":"keep-me","name":"Keep Me","members":["x/y"],"routing":"smart"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" -n >/dev/null 2>&1
+            test $? -eq 1 || exit 1
+            test ! -s "$d/calls" || exit 1
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "group add Spill New models=opencode-go-2/hy4,opencode-go/hy4 routing=order" "$d/calls" || exit 1
+            grep -q '\''"id": "spill-new"'\'' "$d/cfg/magpie/providers.json" || exit 1
+            grep -q '\''"id": "keep-me"'\'' "$d/cfg/magpie/providers.json" || exit 1
+            grep -q '\''"members": \["opencode-go-2/hy4", "opencode-go/hy4"\]'\'' "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: group name and routing drift send one group set carrying only those fields" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"spill-x","name":"Spill X","models":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'' '\''{"providers":[],"groups":[{"id":"spill-x","name":"Old Name","members":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"smart"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "group set spill-x name=Spill X routing=order" "$d/calls" || exit 1
+            grep -q '\''"name": "Spill X"'\'' "$d/cfg/magpie/providers.json" || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: a live group field with the wrong type exits 1 naming file, id and field" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"spill-x","name":"Spill X","models":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'' '\''{"providers":[],"groups":[{"id":"spill-x","name":7,"members":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*providers.json*spill-x*name*) ;; *) exit 1;; esac
+            case "$out" in *Traceback*) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an absent group whose id is not its name slug exits 1 before any magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"wrong-id","name":"Right Name","models":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'' '\''{"providers":[]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*wrong-id*right-name*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an absent group colliding by name with a live-only group exits 1 before any magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"spill-new","name":"Spill New","models":["opencode-go-2/hy4","opencode-go/hy4"],"routing":"order"}]}'\'' '\''{"providers":[],"groups":[{"id":"other","name":"Spill New","members":["a/b"],"routing":"smart"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*spill-new*other*replace*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: duplicate group ids in the template exit 1 naming the id and make no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[],"groups":[{"id":"dup","name":"One","models":["a/b"],"routing":"order"},{"id":"dup","name":"Two","models":["a/b"],"routing":"order"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            out=$(_magpie_run "$d" "$1" "" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*dup*twice*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
     # Behavioural proof of "never prints a key": the key must reach the CLI (the log
     # line proves the fixture was not vacuous) and be absent from output.
     check "magpie-apply: an absent provider is added with the key from env.fish, and no output prints it" \
@@ -3525,7 +3712,7 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             grep -qx "provider set opencode-go name=Work" "$d/calls" || exit 1
             ! grep -qE '\''^(settings|accounts|sessions)'\'' "$d/calls"' _ "$_MAGPIE_APPLY"
     else
-        _defer 28
+        _defer 35
     fi
 else
     _skip "magpie-apply: functional tests" "fish + python3 not both callable in this env"

@@ -1,19 +1,20 @@
 {
-  "defaultProvider": "opencode-go",
-  "defaultModel": "deepseek-v4.1-flash",
+  "defaultProvider": "magpie",
+  "defaultModel": "group/spill-deepseek-v4.1-flash",
   "hideThinkingBlock": true,
   "defaultThinkingLevel": "high",
   "enabledModels": [
-    "opencode-go/deepseek-v4.1-flash",
-    "opencode-go/glm-5.3-flash",
-    "opencode-go/hy4-flash",
-    "opencode-go/glm-5.3",
-    "opencode-go/hy4"
+    "magpie/group/spill-deepseek-v4.1-flash",
+    "magpie/group/spill-glm-5.3-flash",
+    "magpie/group/spill-hy4-flash",
+    "magpie/group/spill-glm-5.3",
+    "magpie/group/spill-hy4",
+    "opencode-go/deepseek-v4.1-flash"
   ],
   "compaction": {
     "modelOverrides": {
-      "opencode-go/glm-5.3": { "reserveTokens": 250000 },
-      "opencode/glm-5.3": { "reserveTokens": 250000 }
+      "magpie/group/spill-glm-5.3": { "reserveTokens": 250000 },
+      "opencode-go/glm-5.3": { "reserveTokens": 250000 }
     }
   },
   "extensions": [

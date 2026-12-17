@@ -9,8 +9,8 @@ stow, mise, git-crypt, bootstrap and launch wiring.
 
 | Concern | Owner | Everyone else |
 |---|---|---|
-| Model selection | pi template (`base/pi/.pi/agent/settings.desired.json`) owns default provider, model, role roster and thinking defaults | magpie only serves the requested id and routes capacity; Paseo may pick role/effort at launch |
-| Credentials and keys | `secrets/env.fish` (git-crypt) is the stored source; magpie holds a runtime copy seeded when a provider is created (rotation is manual until key reconciliation lands) | pi, Paseo and Claude Code still hold direct vendor keys today; the gateway cutover and removal are pending. A gateway key, once created, comes from env or a `!command` getter, never a stowed literal |
+| Model selection | pi template (`base/pi/.pi/agent/settings.desired.json`) owns default provider (`magpie`), role roster, curated groups and thinking defaults; `base/magpie/desired.json` owns the spillover groups, membership order (Personal then Work) and `routing=order` | magpie serves the requested id and moves capacity across OpenCode Personal then Work; Paseo may pick role/effort at launch |
+| Credentials and keys | `secrets/env.fish` (git-crypt) is the stored source; magpie holds a runtime copy seeded when a provider is created (rotation is manual until key reconciliation lands) | pi's default now runs through local magpie with a placeholder loopback key; pi's auth still keeps the direct OpenCode key for the curated direct escape hatch. Claude Code stays on direct Claude Pro. No gateway key is needed on loopback; a key for remote clients or cost caps comes from env or a `!command` getter, never a stowed literal |
 | Skills | repo pins + `~/.agents/skills` | magpie's library stays off; Paseo ships only its own app skills |
 | MCP definitions | magpie library + router for global personal-account capability servers (target: library is empty and the router is off today) | Paseo owns its orchestration MCP; project servers stay in the project's own files (`.mcp.json`, `.pi/mcp.json`) |
 | Tool calls | the running harness: pi session tools, Claude Code native tools | magpie never denies a tool call; one writer per MCP config file |
@@ -50,10 +50,10 @@ pinned off. See `docs/AGENT-SAFETY.md` §6.
 unchanged; you lose launch, remote UI, workspaces and schedules.
 
 **magpie down.** Capability MCP through its router is unavailable; project MCP still
-works because it is local. pi's default provider is direct `opencode-go` today, so
-only requests pinned to the `magpie` provider fail loudly until the gateway flip. The
-terminal-only `creds` escape hatch loads a direct vendor key for one command; agents
-launched by Paseo have no fallback when a provider request fails.
+works because it is local. pi's default provider is `magpie`, so new pi sessions
+fail loudly until a human switches to the direct `opencode-go/deepseek-v4.1-flash`
+picker entry or uses the terminal-only `creds` escape hatch. Paseo-launched agents
+use the default and have no automatic fallback when a provider request fails.
 
 **Guard or extension missing.** A missing pi extension means that layer is absent for
 the session: `check.sh` fails the pin red, and the fix is reinstall plus a new session.

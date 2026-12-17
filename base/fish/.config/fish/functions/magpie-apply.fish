@@ -1,5 +1,5 @@
-# magpie-apply — apply the tracked magpie TEMPLATE (providers, settings and
-# governance) to magpie's own live state by driving the magpie CLI.
+# magpie-apply — apply the tracked magpie TEMPLATE (providers, routing groups,
+# settings and governance) to magpie's own live state by driving the magpie CLI.
 #
 # Two files, on purpose:
 #   $DOTFILES/base/magpie/desired.json    tracked, INTENT only, never read by
@@ -40,6 +40,14 @@
 # magpie pick the id (opencode-go, then opencode-go-2; one sandbox run merged a
 # second key into the first provider). Apply verifies the declared id landed and
 # stops with what the live file does have, rather than guessing or renaming.
+#
+# Routing groups live in the same magpie-owned providers.json under a top-level
+# `groups` list. A declared group fixes its ordered `models` (member refs), name
+# and routing — order matters for routing=order spillover, so it is compared as a
+# list, not a set. Applying adds an absent group with `magpie group add <name>
+# models=… routing=…` and then verifies the slug id magpie made from the name;
+# drift goes through one `magpie group set <id>` carrying only changed fields.
+# Live-only groups are left alone; apply never removes a group.
 #
 # Settings and governance are partitive the same way: only the keys the template
 # declares are read and set, so a provider-only template makes no settings call at
@@ -156,6 +164,34 @@ for entry in providers:
             + " magpie resets `models=` to the preset default instead of clearing;"
             + " omit the field to leave the exposed models alone or list the models it should expose")
 
+groups = template.get("groups", [])
+if not isinstance(groups, list):
+    die("the template " + template_path + " has a `groups` that is not a list: "
+        + show(groups))
+GROUP_ROUTINGS = ("smart", "order", "rotate", "usage", "pace", "weight", "free",
+                  "fast", "cheap", "drain", "pace-drain", "expiring", "fit")
+seen_group_ids = set()
+for entry in groups:
+    if not isinstance(entry, dict):
+        die("the template " + template_path + " has a group entry that is not an object: "
+            + show(entry))
+    for field in ("id", "name", "routing"):
+        if not isinstance(entry.get(field), str) or not entry[field]:
+            die("the template " + template_path + " has a group entry without a string `"
+                + field + "`: " + show(entry))
+    if entry["id"] in seen_group_ids:
+        die("the template " + template_path + " declares the group id " + entry["id"]
+            + " twice — group ids must be unique")
+    seen_group_ids.add(entry["id"])
+    if entry["routing"] not in GROUP_ROUTINGS:
+        die("the template " + template_path + " group " + entry["id"]
+            + " has routing " + show(entry["routing"]) + " (want one of "
+            + ", ".join(GROUP_ROUTINGS) + ")")
+    if not (isinstance(entry.get("models"), list) and entry["models"]
+            and all(isinstance(x, str) and x for x in entry["models"])):
+        die("the template " + template_path + " group " + entry["id"]
+            + " needs a non-empty `models` list of member refs: " + show(entry.get("models")))
+
 SETTING_TYPES = {
     "noAutoUpdate": bool, "updateChannel": str, "redact": bool,
     "redactPersonal": bool, "redactKinds": dict, "redactWords": list,
@@ -188,14 +224,14 @@ for gkey, gval in governance.items():
         die("the template " + template_path + " declares governance " + gkey
             + " as something other than an on/off string: " + show(gval))
 
-def read_live():
+def read_live_obj():
     # Missing live file = zero providers (fresh host). A magpie-writable file is
     # never rewritten here, so an unreadable one is reported, not repaired.
     try:
         with open(live_path, "rb") as f:
             data = f.read()
     except FileNotFoundError:
-        return []
+        return {"providers": []}
     except OSError as exc:
         die("cannot read the live file (" + live_path + "): " + str(exc.strerror))
     try:
@@ -205,6 +241,10 @@ def read_live():
             + ") — magpie owns it; fix or remove it, then re-run")
     if not isinstance(obj, dict):
         die("the live file " + live_path + " is not a JSON object — magpie owns it")
+    return obj
+
+def read_live():
+    obj = read_live_obj()
     recs = obj.get("providers", [])
     if not isinstance(recs, list):
         die("the live file " + live_path + " has no `providers` list — magpie owns it")
@@ -228,6 +268,33 @@ def index(recs):
                 + " with an item that is not a string: " + show(r["models"]))
         out[r["id"]] = r
     return out
+
+GROUP_LIVE_FIELDS = (("name", str, "a string"), ("members", list, "a list"),
+                     ("routing", str, "a string"))
+
+def read_live_groups():
+    gs = read_live_obj().get("groups", [])
+    if not isinstance(gs, list):
+        die("the live file " + live_path + " has a `groups` that is not a list — magpie owns it")
+    out = {}
+    for g in gs:
+        if not isinstance(g, dict) or not isinstance(g.get("id"), str):
+            continue
+        for field, typ, label in GROUP_LIVE_FIELDS:
+            if field in g and not isinstance(g[field], typ):
+                die("the live file " + live_path + " group " + g["id"] + " has a `"
+                    + field + "` that is not " + label + ": " + show(g[field]))
+        if "members" in g and not all(isinstance(x, str) for x in g["members"]):
+            die("the live file " + live_path + " group " + g["id"] + " has a `members`"
+                + " with an item that is not a string: " + show(g["members"]))
+        out[g["id"]] = g
+    return out
+
+def group_slug(name):
+    # Same slug magpie makes for a group name when it creates the id.
+    s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
+    s = re.sub(r"\.{2,}", ".", s)
+    return s.strip("-.")
 
 LINE = re.compile(r"^\s*set\s+-\w*x\w*\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$")
 
@@ -325,6 +392,23 @@ def report(msg):
     print("magpie-apply: " + msg)
 
 live = index(read_live())
+live_groups = read_live_groups()
+# Preflight group creation before any mutating call: magpie derives a new
+# group id from its name and replaces an existing group with that name.
+for entry in groups:
+    gid, name = entry["id"], entry["name"]
+    if gid in live_groups:
+        continue
+    want_id = group_slug(name)
+    if gid != want_id:
+        die("group " + gid + " is absent from live, and magpie derives a new group id"
+            + " from its name: " + show(name) + " would get id " + want_id
+            + " — set the template id to that or add/rename the group by hand")
+    for other_id, other in live_groups.items():
+        if str(other.get("name", "")).casefold() == name.casefold():
+            die("group " + gid + " is absent from live, but live-only group " + other_id
+                + " already uses the name " + show(name)
+                + " — magpie group add would replace it; rename one by hand")
 
 for entry in providers:
     pid = entry["id"]
@@ -376,6 +460,55 @@ for entry in providers:
             if rc != 0:
                 failed("provider fallback " + pid + " " + " ".join(entry["fallback"]), rc, err)
         report(pid + " fallback set")
+        changed = True
+
+live_groups = read_live_groups()
+for entry in groups:
+    gid = entry["id"]
+    rec = live_groups.get(gid)
+
+    if rec is None and DRY:
+        report("group " + gid + " added")
+        changed = True
+        rec = {}
+    if rec is None:
+        add_what = ("group add " + entry["name"] + " models=" + ",".join(entry["models"])
+                    + " routing=" + entry["routing"])
+        rc, out, err = magpie(["group", "add", entry["name"],
+                               "models=" + ",".join(entry["models"]),
+                               "routing=" + entry["routing"]])
+        if rc != 0:
+            failed(add_what, rc, err)
+        live_groups = read_live_groups()
+        if gid not in live_groups:
+            # shortcut: group add makes the id from the name; apply only verifies
+            # and stops. Upgrade to group set id=… if the template needs an id
+            # unrelated to the group name.
+            have = ", ".join(sorted(live_groups)) or "no groups"
+            die("group " + gid + " is still absent after `magpie " + add_what
+                + "` — magpie chose the id from the name, so the live file now has: "
+                + have + "; rename the group or the template id by hand")
+        report("group " + gid + " added")
+        changed = True
+        rec = live_groups[gid]
+
+    fields = []
+    drifted = []
+    if rec.get("name") != entry["name"]:
+        fields.append("name=" + entry["name"])
+        drifted.append("name")
+    if list(rec.get("members") or []) != entry["models"]:
+        fields.append("models=" + ",".join(entry["models"]))
+        drifted.append("models")
+    if rec.get("routing") != entry["routing"]:
+        fields.append("routing=" + entry["routing"])
+        drifted.append("routing")
+    if drifted:
+        if not DRY:
+            rc, out, err = magpie(["group", "set", gid] + fields)
+            if rc != 0:
+                failed("group set " + gid + " " + " ".join(fields), rc, err)
+        report("group " + gid + " " + ", ".join(drifted) + " updated")
         changed = True
 
 def setting_value(v):
@@ -462,7 +595,7 @@ sys.exit(0)
     command python3 -c "$py" "$template_path" "$dry_flag"
 end
 
-function magpie-apply --description 'Apply the tracked magpie template (providers, settings, governance) to the live magpie state'
+function magpie-apply --description 'Apply the tracked magpie template (providers, groups, settings, governance) to the live magpie state'
     set -l dry 0
     for arg in $argv
         switch $arg
