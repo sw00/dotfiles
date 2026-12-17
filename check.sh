@@ -4131,6 +4131,36 @@ check "wt-exclude: a \$HOME/.envrc is not a workspace (no team links, alias path
     git -C "$t/repo" worktree add -q "$t/repo/__worktrees/x" -b x 2>/dev/null
     ( cd "$t/repo/__worktrees/x" && HOME="$t" "$2" ) || exit 1
     [ ! -e "$t/repo/__worktrees/x/.pi/mcp.json" ]' _ "$_wt_d" "$_WT_EXCL"
+# direnv approval carry-over: a fresh worktree of a repo with its own tracked .envrc is
+# blocked until direnv approves that path. The hook approves it only when the bytes equal
+# the main checkout's and that one already resolves (a stub direnv stands in, exec rc 0
+# = approved, anything else = blocked). Never approves new content.
+mkdir -p "$_wt_d/al/home" "$_wt_d/al/bin" "$_wt_d/al/repo"
+printf 'export PAE_MARK=x\n' > "$_wt_d/al/repo/.envrc"
+git init -q -b main "$_wt_d/al/repo"
+git -C "$_wt_d/al/repo" add .envrc
+git -C "$_wt_d/al/repo" -c commit.gpgsign=false -c user.email=c@example.invalid \
+    -c user.name=c commit -qm init
+git -C "$_wt_d/al/repo" worktree add -q "$_wt_d/al/repo/__worktrees/slug" -b slug 2>/dev/null
+printf '#!/bin/sh\ncase "$1" in\n    exec) exit "${STUB_EXEC_RC:-0}";;\n    allow) printf "%%s\\n" "$2" >> "$STUB_ALLOW_LOG";;\nesac\n' \
+    > "$_wt_d/al/bin/direnv"
+chmod +x "$_wt_d/al/bin/direnv"
+_al_log="$_wt_d/al/allow.log"
+_al_run() {  # exec-rc log
+    ( cd "$_wt_d/al/repo/__worktrees/slug" \
+      && env -i HOME="$_wt_d/al/home" PATH="$_wt_d/al/bin:/usr/bin:/bin" \
+          STUB_EXEC_RC="$1" STUB_ALLOW_LOG="$2" bash "$_WT_EXCL" ) || true
+}
+rm -f "$_al_log"; _al_run 0 "$_al_log"
+check "wt-exclude: approves a worktree .envrc whose bytes the main checkout already had approved" \
+    bash -c 'grep -q "repo/__worktrees/slug" "$1"' _ "$_al_log"
+rm -f "$_al_log"; _al_run 1 "$_al_log"
+check "wt-exclude: does not approve when the main checkout's .envrc is not approved" \
+    test ! -s "$_al_log"
+printf 'export PAE_MARK=y\n' > "$_wt_d/al/repo/__worktrees/slug/.envrc"
+_al_run 0 "$_al_log"
+check "wt-exclude: does not approve a worktree .envrc that differs from the main checkout's" \
+    test ! -s "$_al_log"
 check_has "wt: the contract records that the hook links the team harness files" \
     'links the workspace' "$_WT_DOC"
 

@@ -1,6 +1,8 @@
 #!/bin/bash
-# worktrunk pre-start hook: keep `__worktrees/` out of this clone's `git status`, and
-# give the new worktree the team harness files a session reads from its start directory.
+# worktrunk pre-start hook: keep `__worktrees/` out of this clone's `git status`, give
+# the new worktree the team harness files a session reads from its start directory, and
+# approve the worktree's own `.envrc` when it is the bytes the main checkout already had
+# approved.
 #
 # pi reads `.pi/mcp.json` and `.pi/extensions`, Claude Code `.claude/settings.json`, Codex
 # `.codex/rules` from where the session starts and never from an ancestor, so a worktree
@@ -10,8 +12,7 @@
 #
 # Runs in the new worktree with no WORKTRUNK_* variables in the environment, so the repo
 # comes from git. Silent and idempotent: it is a blocking pre-start hook, once per
-# creation.
-# Why this exists, and the newline trap it guards: docs/WT.md.
+# creation. Why this exists, and the newline trap it guards: docs/WT.md.
 set -u
 
 common=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
@@ -39,13 +40,28 @@ case $gitdir in
 esac
 [ "$gitdir" != "$common" ] || exit 0
 
-# The workspace root is the nearest .envrc above the main checkout, never $HOME itself.
 # Physical paths on both sides: git reports /private/var for a /var alias (macOS mktemp),
 # and an uncanonicalised comparison would walk past $HOME and use it as a workspace.
 home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || home=
 [ -n "$home" ] && [ "$home" != / ] || exit 0
+main=$(cd "$(dirname "$common")" 2>/dev/null && pwd -P) || exit 0
+
+# A repo with its own tracked .envrc (workbench) shadows the workspace one in the new
+# worktree, and direnv has not approved that path yet — the first session there fails
+# with "direnv: ... is blocked". Approve it only when its bytes equal the main
+# checkout's and that one is already approved (direnv exec exits 0): the same content a
+# human approved, never new content.
+if [ -f "$PWD/.envrc" ] && [ -f "$main/.envrc" ] && cmp -s "$PWD/.envrc" "$main/.envrc"; then
+    direnv="$home/.local/share/mise/shims/direnv"
+    [ -x "$direnv" ] || direnv=$(command -v direnv 2>/dev/null) || direnv=
+    if [ -n "$direnv" ] && "$direnv" exec "$main" true >/dev/null 2>&1; then
+        "$direnv" allow "$PWD" >/dev/null 2>&1 || true
+    fi
+fi
+
+# The workspace root is the nearest .envrc above the main checkout, never $HOME itself.
 ws=
-dir=$(cd "$(dirname "$common")" 2>/dev/null && pwd -P) || exit 0
+dir=$main
 while :; do
     [ "$dir" = "$home" ] || [ "$dir" = / ] && break
     if [ -f "$dir/.envrc" ]; then ws=$dir; break; fi

@@ -43,7 +43,11 @@ workstream under the workspace gets the work scope and a Paseo-managed worktree 
 (`docs/AGENT-SAFETY.md` §5, 2026-12-17). Each harness reads its team files from the
 directory it starts in, never from an ancestor, so the `pre-start` hook `~/bin/wt-exclude`
 also links the workspace's team harness files into every new worktree: `.pi/mcp.json`,
-`.pi/extensions`, `.claude/settings.json`, `.codex/rules/live-infra.rules`. It blocks
+`.pi/extensions`, `.claude/settings.json`, `.codex/rules/live-infra.rules`. A repo with
+its own tracked `.envrc` (workbench) shadows the workspace one in a worktree and direnv
+has not approved that path; the same hook runs `direnv allow` there when the worktree's
+`.envrc` is byte-identical to the main checkout's and that one is already approved —
+the same bytes a human approved, never new content. It blocks
 worktree creation until they exist, so an agent launched by `wt switch --create -x` starts
 with them. The exclude file is shared with the main checkout, so those four names are
 hidden from `git status` there too.
