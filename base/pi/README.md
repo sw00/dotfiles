@@ -192,6 +192,10 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 | `magpie/group/spill-hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle |
 | `magpie/group/spill-hy4-flash` | Reviewer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh |
 | `magpie/group/spread-deepseek-v4.1-flash` | Daily driver / worker / pairing driver / web-search summaries (default) | The same two deepseek members as the spill group, routed `rotate`: concurrent sessions alternate Personal/Work for aggregate throughput; each session keeps the account that answered while its cache is warm (`stays=auto` default). The default model, the worker/driver pins and web-search summaries all name it |
+| `magpie/group/spread-glm-5.3` | Manual spread pick | Rotate twin of the oracle's spill group: concurrent reasoning-class sessions alternate Personal/Work instead of queueing behind Personal |
+| `magpie/group/spread-glm-5.3-flash` | Manual spread pick | Rotate twin of the pairing navigator's spill group |
+| `magpie/group/spread-hy4` | Manual spread pick | Rotate twin of the second reasoning rung's spill group |
+| `magpie/group/spread-hy4-flash` | Manual spread pick | Rotate twin of the reviewer's spill group |
 | `opencode-go/deepseek-v4.1-flash` | Manual gateway escape hatch | The one direct Go model kept in the curated picker; it bypasses magpie for a session when the gateway is down |
 | `opencode-go/gpt-5.6-luna` | Manual multimodal | Not in the curated cycle (30-day retention, unused so far); pick it explicitly for image input |
 | `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
@@ -205,12 +209,12 @@ direct vendor entry in the curated picker.
 `models.json` deliberately clamps three groups below the gateway's own catalog
 (which serves 1M context for all three): `spill-deepseek-v4.1-flash` 420k
 context and 32k output, `spill-glm-5.3` 400k and 32k, `spill-glm-5.3-flash` 500k
-and 128k; the spread deepseek row copies the spill deepseek clamp. Costs and
-reasoning levels mirror magpie's `/v1/models` catalog verbatim, so a price
-change upstream is a `models.json` edit, not runtime discovery. `check.sh`
-pins the duplicate clamps (the deepseek clamp in the spill row, the spread row
-and the direct `opencode-go` override, plus hy4-flash cost) so the copies cannot
-split.
+and 128k; every spread row copies its spill twin's clamp. Costs and reasoning
+levels mirror magpie's `/v1/models` catalog verbatim, so a price change upstream
+is a `models.json` edit, not runtime discovery. `check.sh` pins the duplicate
+clamps (the deepseek clamp in the spill row, the spread row and the direct
+`opencode-go` override, hy4-flash cost, and every spread row against its spill
+twin) so the copies cannot split.
 
 ## Claude Code bridge
 
@@ -521,12 +525,23 @@ transport, a mute switch and a base64 seam to keep correct.
 
 Model selection is pi's. The picker offers `enabledModels` (pi-native —
 `settings.md`), and the curated set is the five magpie spillover groups, their
-deepseek rotate spread sibling, plus the direct `opencode-go/deepseek-v4.1-flash`
+five rotate spread siblings, plus the direct `opencode-go/deepseek-v4.1-flash`
 escape hatch. `check.sh` asserts that:
 the group policy lives in `base/magpie/desired.json`, so both Go subscriptions
 are used (the default rotate spread group alternates sessions across Personal
 and Work; the spill groups fail over in order) without converting Go usage into
 metered pay-as-you-go spend or changing the requested model id.
+
+Paseo reads pi's catalogue over RPC (`get_available_models`), which ignores
+`enabledModels` — it returns every model of every registered provider. The
+`extensions/model-list-trim.ts` extension trims that catalogue to the roster's
+intentional rows: the 10 magpie groups (as `models.json` already declares them),
+`opencode-go` to the direct escape hatch plus the `gpt-5.6-luna` multimodal pick,
+and `claude-bridge` to the two documented manual picks — 14 rows instead of 55.
+The trim replaces a provider's list wholesale; the deepseek clamp survives
+through `models.json`'s `modelOverrides`. `pi --list-models` outside a session
+still shows the untrimmed claude-bridge rows because the bridge loads after
+extensions and the trim of it runs on `session_start`.
 
 A custom `model-switch` extension used to provide `/use`, `/cycle`, `/models` and
 two automatic fallback paths (status-driven and text-driven). It was deleted in

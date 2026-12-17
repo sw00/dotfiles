@@ -81,6 +81,42 @@
         "opencode-go-work/deepseek-v4.1-flash"
       ],
       "routing": "rotate"
+    },
+    {
+      "id": "spread-glm-5.3",
+      "name": "Spread GLM-5.3",
+      "models": [
+        "opencode-go-personal/glm-5.3",
+        "opencode-go-work/glm-5.3"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "spread-glm-5.3-flash",
+      "name": "Spread GLM-5.3-Flash",
+      "models": [
+        "opencode-go-personal/glm-5.3-flash",
+        "opencode-go-work/glm-5.3-flash"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "spread-hy4",
+      "name": "Spread Hy4",
+      "models": [
+        "opencode-go-personal/hy4",
+        "opencode-go-work/hy4"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "spread-hy4-flash",
+      "name": "Spread Hy4 Flash",
+      "models": [
+        "opencode-go-personal/hy4-flash",
+        "opencode-go-work/hy4-flash"
+      ],
+      "routing": "rotate"
     }
   ],
   "settings": {

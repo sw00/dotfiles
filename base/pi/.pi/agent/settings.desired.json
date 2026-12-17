@@ -10,6 +10,10 @@
     "magpie/group/spill-glm-5.3",
     "magpie/group/spill-hy4",
     "magpie/group/spread-deepseek-v4.1-flash",
+    "magpie/group/spread-glm-5.3",
+    "magpie/group/spread-glm-5.3-flash",
+    "magpie/group/spread-hy4",
+    "magpie/group/spread-hy4-flash",
     "opencode-go/deepseek-v4.1-flash"
   ],
   "compaction": {
