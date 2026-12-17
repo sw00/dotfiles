@@ -1,7 +1,8 @@
 # magpie gateway config
 
 Tracked intent for the magpie gateway: which providers exist, which models they
-expose, their route groups (the personal-first OpenCode spillover order), the
+expose, their route groups (the personal-first OpenCode spillover order plus one
+rotate spread sibling), the
 settings that govern updates and redaction, the two governance switches
 (accounts discovery, sessions read), and the `magpie-artifacts` MCP entries in pi
 and Claude Code. `magpie-apply` (in `base/fish`) reads `desired.json` and drives
@@ -56,12 +57,18 @@ All four fields are required:
 | `id` | the group id; magpie stores it and the gateway exposes the model as `group/<id>` |
 | `name` | display name; `magpie group add` derives the id from this name, so the slug must equal `id` |
 | `models` | non-empty ordered list of provider/model (or `group/<id>`) member refs; order is the routing priority for `routing=order` |
-| `routing` | magpie routing mode (`order` = first member until it cannot answer, then the next) |
+| `routing` | magpie routing mode (`order` = first member until it cannot answer, then the next; `rotate` = each message to the next member's account, its tool calls with it) |
 
-The declared groups are the personal-first OpenCode spillover policy: each lists
+The five `spill-*` groups are the personal-first OpenCode spillover policy: each lists
 `opencode-go-personal/...` (Personal) before `opencode-go-work/...` (Work) and routes with
 `order`, so pi's requested model stays the same while magpie moves capacity from
 Personal to Work when Personal runs out.
+
+One sibling opts out of the policy: `spread-deepseek-v4.1-flash` lists the
+same two deepseek members with `routing: rotate`, so concurrent sessions take
+turns on Personal and Work for aggregate throughput. It is pi's default model
+and the worker/driver pins name it; the five spill groups stay `order` as the
+manual failover picks.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.

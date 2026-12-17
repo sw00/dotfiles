@@ -72,6 +72,15 @@
         "opencode-go-work/hy4-flash"
       ],
       "routing": "order"
+    },
+    {
+      "id": "spread-deepseek-v4.1-flash",
+      "name": "Spread DeepSeek V4.1 Flash",
+      "models": [
+        "opencode-go-personal/deepseek-v4.1-flash",
+        "opencode-go-work/deepseek-v4.1-flash"
+      ],
+      "routing": "rotate"
     }
   ],
   "settings": {

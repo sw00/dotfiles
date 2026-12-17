@@ -186,11 +186,12 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 
 | Model | Role | Rationale |
 |------|-------|-----------|
-| `magpie/group/spill-deepseek-v4.1-flash` | Daily driver / worker / pairing driver (default) | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images. Personal-first spillover to Work when Personal runs out |
+| `magpie/group/spill-deepseek-v4.1-flash` | Manual failover pick | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images. Personal-first spillover to Work when Personal runs out |
 | `magpie/group/spill-glm-5.3` | Oracle | GLM family is preferred for reasoning escalation; low-volume oracle use justifies the fuller model. Personal-first spillover to Work when Personal runs out |
 | `magpie/group/spill-glm-5.3-flash` | Pairing navigator | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash; its context window is overridden to 500k in `models.json` on purpose — a scout that reads a handful of files has no use for the full 1M and a shorter transcript is less diluted by its own tool output |
 | `magpie/group/spill-hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle |
 | `magpie/group/spill-hy4-flash` | Reviewer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh |
+| `magpie/group/spread-deepseek-v4.1-flash` | Daily driver / worker / pairing driver / web-search summaries (default) | The same two deepseek members as the spill group, routed `rotate`: concurrent sessions alternate Personal/Work for aggregate throughput; each session keeps the account that answered while its cache is warm (`stays=auto` default). The default model, the worker/driver pins and web-search summaries all name it |
 | `opencode-go/deepseek-v4.1-flash` | Manual gateway escape hatch | The one direct Go model kept in the curated picker; it bypasses magpie for a session when the gateway is down |
 | `opencode-go/gpt-5.6-luna` | Manual multimodal | Not in the curated cycle (30-day retention, unused so far); pick it explicitly for image input |
 | `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
@@ -204,10 +205,12 @@ direct vendor entry in the curated picker.
 `models.json` deliberately clamps three groups below the gateway's own catalog
 (which serves 1M context for all three): `spill-deepseek-v4.1-flash` 420k
 context and 32k output, `spill-glm-5.3` 400k and 32k, `spill-glm-5.3-flash` 500k
-and 128k. Costs and reasoning levels mirror magpie's `/v1/models` catalog
-verbatim, so a price change upstream is a `models.json` edit, not runtime
-discovery. `check.sh` pins the clamps written twice (deepseek group vs the
-direct `opencode-go` override, hy4-flash cost) so the copies cannot split.
+and 128k; the spread deepseek row copies the spill deepseek clamp. Costs and
+reasoning levels mirror magpie's `/v1/models` catalog verbatim, so a price
+change upstream is a `models.json` edit, not runtime discovery. `check.sh`
+pins the duplicate clamps (the deepseek clamp in the spill row, the spread row
+and the direct `opencode-go` override, plus hy4-flash cost) so the copies cannot
+split.
 
 ## Claude Code bridge
 
@@ -517,11 +520,13 @@ transport, a mute switch and a base64 seam to keep correct.
 ## Model selection
 
 Model selection is pi's. The picker offers `enabledModels` (pi-native —
-`settings.md`), and the curated set is the five magpie spillover groups plus the
-direct `opencode-go/deepseek-v4.1-flash` escape hatch. `check.sh` asserts that:
-the group policy lives in `base/magpie/desired.json`, so subscription quota moves
-from Personal to Work without converting Go usage into metered pay-as-you-go
-spend or changing the requested model id.
+`settings.md`), and the curated set is the five magpie spillover groups, their
+deepseek rotate spread sibling, plus the direct `opencode-go/deepseek-v4.1-flash`
+escape hatch. `check.sh` asserts that:
+the group policy lives in `base/magpie/desired.json`, so both Go subscriptions
+are used (the default rotate spread group alternates sessions across Personal
+and Work; the spill groups fail over in order) without converting Go usage into
+metered pay-as-you-go spend or changing the requested model id.
 
 A custom `model-switch` extension used to provide `/use`, `/cycle`, `/models` and
 two automatic fallback paths (status-driven and text-driven). It was deleted in
@@ -529,9 +534,10 @@ two automatic fallback paths (status-driven and text-driven). It was deleted in
 rediscovered as a bug:
 
 - A lapsed OpenCode Go subscription no longer hops to the `opencode` twin;
-  magpie's routing groups now spill Personal to Work in order before a 429/403
-  reaches pi. If both subscriptions are out, every request fails until a human
-  acts.
+  magpie's routing groups now handle it (the deepseek default rotates across
+  Personal and Work; the spill groups fail over Personal to Work in order) before
+  a 429/403 reaches pi. If both subscriptions are out, every request fails until
+  a human acts.
 - Nothing re-probes the primary on `session_start`, so nothing undoes a model a
   session pinned. The chat model is a manual pick (Ctrl+P), not a mode that
   re-pins itself on resume.

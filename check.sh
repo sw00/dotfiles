@@ -2164,7 +2164,8 @@ if training.lower().startswith('no'):
 # every 5 minutes, so pi and the claude CLI rotated the same refresh token.
 # Route B: the bridge inherits Claude Code's own auth and stays INSTALLED for
 # deliberate `--model claude-bridge/...` escalation, but the curated picker is
-# the five magpie spillover groups plus one direct opencode-go escape hatch. pi's
+# the five magpie spillover groups, their rotate spread sibling, plus one direct
+# opencode-go escape hatch. pi's
 # native `/login` route is third-party-repriced and keeps no credential
 # (docs/GOTCHAS.md), so an `anthropic/*` pin here would 400 or bill extra usage.
 check_not "pi settings: pi-claude-auth package removed (migrated to claude-bridge)" \
@@ -2173,7 +2174,7 @@ check_not "pi settings: pi-claude-auth package removed (migrated to claude-bridg
 check_has "pi settings: claude-bridge declared as a package" \
     'npm:pi-claude-bridge' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
-check "pi settings: curated picker is the template's spillover groups plus one direct escape" \
+check "pi settings: curated picker is the template's groups plus one direct escape" \
     python3 -c '
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -2188,12 +2189,12 @@ if set(enabled) != want:
              % (sorted(want - set(enabled)), sorted(set(enabled) - want)))
 ' "$DOTFILES/base/pi/.pi/agent/settings.desired.json" \
   "$DOTFILES/base/magpie/desired.json"
-check "pi settings: default provider is magpie and default model is the deepseek spillover group" \
+check "pi settings: default provider is magpie and default model is the deepseek spread group" \
     python3 -c '
 import json, sys
 s = json.load(open(sys.argv[1]))
-if s.get("defaultProvider") != "magpie" or s.get("defaultModel") != "group/spill-deepseek-v4.1-flash":
-    sys.exit("default is %r/%r, want magpie/group/spill-deepseek-v4.1-flash"
+if s.get("defaultProvider") != "magpie" or s.get("defaultModel") != "group/spread-deepseek-v4.1-flash":
+    sys.exit("default is %r/%r, want magpie/group/spread-deepseek-v4.1-flash"
              % (s.get("defaultProvider"), s.get("defaultModel")))
 ' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
@@ -2238,7 +2239,7 @@ check_not "pi models: retired haiku models stay out of models.json" \
 # summarisation follows it, and the worker subagent is that same role. All three
 # pins must name ONE id — the deepseek-v4-flash / v4.1-flash split survived
 # unnoticed for exactly as long as nothing compared them.
-check "pi: daily driver is one id (settings, worker agent, web-search summary)" \
+check "pi: daily driver is one id (settings, worker and driver agents, web-search summary)" \
     bash -c "python3 -c \"
 import json, sys
 d = json.load(open('$DOTFILES/base/pi/.pi/agent/settings.desired.json'))
@@ -2246,13 +2247,15 @@ d = json.load(open('$DOTFILES/base/pi/.pi/agent/settings.desired.json'))
 # ignored at startup, so this pairing is what the checked-in default MEANS.
 d = d.get('defaultProvider', '') + '/' + d['defaultModel']
 w = json.load(open('$DOTFILES/base/pi/.pi/web-search.json'))['summaryModel']
-m = None
-for line in open('$DOTFILES/base/pi/.pi/agent/agents/worker.md'):
-    if line.startswith('model: '):
-        m = line[len('model: '):].strip()
-        break
-if len({d, w, m}) != 1:
-    sys.stderr.write('daily driver forked: settings=%r worker=%r summary=%r\\n' % (d, m, w))
+pins = {}
+for name in ('worker', 'driver'):
+    for line in open('$DOTFILES/base/pi/.pi/agent/agents/' + name + '.md'):
+        if line.startswith('model: '):
+            pins[name] = line[len('model: '):].strip()
+            break
+if len({d, w, pins['worker'], pins['driver']}) != 1:
+    sys.stderr.write('daily driver forked: settings=%r worker=%r driver=%r summary=%r\\n'
+                     % (d, pins['worker'], pins['driver'], w))
     sys.exit(1)
 \""
 
@@ -3094,13 +3097,15 @@ if s.get("toolExposure") != {"artifact_data": "direct", "artifact_guide": "direc
                                 "publish_artifact": "direct"}:
     sys.exit("magpie-artifacts toolExposure drifted: %r" % (s.get("toolExposure"),))
 ' "$_MAGPIE_TEMPLATE"
-check "magpie: template groups are personal-first OpenCode spillover groups with routing=order" \
+check "magpie: template groups are five personal-first order spillovers plus one rotate spread sibling" \
     python3 -c '
 import json, re, sys
 tpl = json.load(open(sys.argv[1]))
 gs = tpl.get("groups")
-want = {"spill-deepseek-v4.1-flash", "spill-glm-5.3", "spill-glm-5.3-flash",
-        "spill-hy4", "spill-hy4-flash"}
+spill = {"spill-deepseek-v4.1-flash", "spill-glm-5.3", "spill-glm-5.3-flash",
+         "spill-hy4", "spill-hy4-flash"}
+spread = "spread-deepseek-v4.1-flash"
+want = spill | {spread}
 
 def slug(name):
     s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
@@ -3125,8 +3130,9 @@ for g in gs:
     if g["id"] != slug(g["name"]):
         sys.exit("group id %r is not the slug of its name %r (magpie derives the id on add)"
                  % (g["id"], g["name"]))
-    if g["routing"] != "order":
-        sys.exit("group %s routing is %r (want order)" % (g["id"], g["routing"]))
+    expected = "rotate" if g["id"] == spread else "order"
+    if g["routing"] != expected:
+        sys.exit("group %s routing is %r (want %s)" % (g["id"], g["routing"], expected))
     ms = g.get("models")
     if not (isinstance(ms, list) and len(ms) == 2
             and all(isinstance(m, str) for m in ms)):
@@ -3150,8 +3156,13 @@ for g in gs:
 if len(ids) != len(set(ids)):
     sys.exit("duplicate group ids: %r" % (ids,))
 if set(ids) != want:
-    sys.exit("declared groups differ from the spillover set: missing=%r extra=%r"
+    sys.exit("declared groups differ from the declared group set: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
+byid = {g["id"]: g for g in gs}
+if byid.get(spread, {}).get("models") != byid.get("spill-deepseek-v4.1-flash", {}).get("models"):
+    sys.exit("spread group members differ from the spill deepseek group: %r vs %r"
+             % (byid.get(spread, {}).get("models"),
+                byid.get("spill-deepseek-v4.1-flash", {}).get("models")))
 ' "$_MAGPIE_TEMPLATE"
 # The baseline direct provider: no auto/* routing-group ids in models.json, the
 # direct opencode-go block keeps the PiG 0.9.0 hy4-flash guard row, and only the
@@ -3187,7 +3198,7 @@ if p.get("modelOverrides") != want:
     sys.exit("opencode-go modelOverrides drifted from deepseek-only: %r"
              % (p.get("modelOverrides"),))
 ' "$_MAGPIE_MODELS"
-check "pi models: magpie provider targets loopback and exposes exactly the template's spillover groups" \
+check "pi models: magpie provider targets loopback and exposes exactly the template's groups" \
     python3 -c '
 import json, sys
 p = (json.load(open(sys.argv[1])).get("providers") or {}).get("magpie")
@@ -3205,11 +3216,11 @@ if len(ids) != len(set(ids)) or set(ids) != want:
     sys.exit("magpie models differ from template groups: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
-# The clamps are policy, but two of them are written twice in models.json: the
-# deepseek group row and the direct opencode-go override, and the hy4-flash cost in
-# the group and the direct row. The deepseek-v4/v4.1 split survived because nothing
+# The clamps are policy, but some of them are written more than once in models.json:
+# the deepseek clamp in the spill row, the spread row and the direct opencode-go
+# override, and the hy4-flash cost in the group and the direct row. The deepseek-v4/v4.1 split survived because nothing
 # compared the copies.
-check "pi models: the deepseek clamp and the hy4-flash cost agree between group and direct" \
+check "pi models: the deepseek clamp and spread copy, and the hy4-flash cost, agree" \
     python3 -c '
 import json, sys
 provs = json.load(open(sys.argv[1])).get("providers") or {}
@@ -3224,8 +3235,13 @@ dm = {m.get("id"): m for m in direct.get("models") or []}
 h, d = groups.get("group/spill-hy4-flash") or {}, dm.get("hy4-flash") or {}
 if h.get("cost") != d.get("cost"):
     sys.exit("hy4-flash cost split: group=%r direct=%r" % (h.get("cost"), d.get("cost")))
+s = groups.get("group/spread-deepseek-v4.1-flash") or {}
+for k in ("contextWindow", "maxTokens", "cost", "thinkingLevelMap", "input", "reasoning"):
+    if s.get(k) != g.get(k):
+        sys.exit("spread/spill deepseek %s split: spread=%r spill=%r"
+                 % (k, s.get(k), g.get(k)))
 ' "$_MAGPIE_MODELS"
-check "pi: every agent model pin names a declared magpie spillover group" \
+check "pi: every agent model pin names a declared magpie group" \
     python3 -c '
 import glob, json, sys
 tpl = json.load(open(sys.argv[1]))
@@ -3239,7 +3255,7 @@ for f in sorted(glob.glob(sys.argv[2] + "/agents/*.md")):
                 bad.append(f.rsplit("/", 1)[-1] + " -> " + m)
             break
 if bad:
-    sys.exit("agent pins not declared as spillover groups: %s" % ", ".join(bad))
+    sys.exit("agent pins not declared as magpie groups: %s" % ", ".join(bad))
 ' "$_MAGPIE_TEMPLATE" "$DOTFILES/base/pi/.pi/agent"
 
 check "magpie-apply: function exists in base/fish" test -f "$_MAGPIE_APPLY"

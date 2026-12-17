@@ -1,6 +1,6 @@
 {
   "defaultProvider": "magpie",
-  "defaultModel": "group/spill-deepseek-v4.1-flash",
+  "defaultModel": "group/spread-deepseek-v4.1-flash",
   "hideThinkingBlock": true,
   "defaultThinkingLevel": "high",
   "enabledModels": [
@@ -9,6 +9,7 @@
     "magpie/group/spill-hy4-flash",
     "magpie/group/spill-glm-5.3",
     "magpie/group/spill-hy4",
+    "magpie/group/spread-deepseek-v4.1-flash",
     "opencode-go/deepseek-v4.1-flash"
   ],
   "compaction": {
