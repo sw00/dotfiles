@@ -52,7 +52,7 @@ All four fields are required:
 | `routing` | magpie routing mode (`order` = first member until it cannot answer, then the next) |
 
 The declared groups are the personal-first OpenCode spillover policy: each lists
-`opencode-go-2/...` (Personal) before `opencode-go/...` (Work) and routes with
+`opencode-go-personal/...` (Personal) before `opencode-go-work/...` (Work) and routes with
 `order`, so pi's requested model stays the same while magpie moves capacity from
 Personal to Work when Personal runs out.
 

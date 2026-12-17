@@ -3096,7 +3096,7 @@ for g in gs:
         if exposed is not None and mid not in exposed:
             sys.exit("group %s member is not an exposed model of %s: %r"
                      % (g["id"], pid, m))
-    if not ms[0].startswith("opencode-go-2/") or not ms[1].startswith("opencode-go/"):
+    if not ms[0].startswith("opencode-go-personal/") or not ms[1].startswith("opencode-go-work/"):
         sys.exit("group %s must list Personal then Work: %r" % (g["id"], ms))
     if ms[0].split("/", 1)[1] != ms[1].split("/", 1)[1]:
         sys.exit("group %s members are different models: %r" % (g["id"], ms))

@@ -1,7 +1,7 @@
 {
   "providers": [
     {
-      "id": "opencode-go",
+      "id": "opencode-go-work",
       "name": "OpenCode Work",
       "preset": "opencode-go",
       "keyEnv": "OPENCODE_WORK_API_KEY",
@@ -14,7 +14,7 @@
       ]
     },
     {
-      "id": "opencode-go-2",
+      "id": "opencode-go-personal",
       "name": "OpenCode Personal",
       "preset": "opencode-go",
       "keyEnv": "OPENCODE_PERSONAL_API_KEY",
@@ -32,8 +32,8 @@
       "id": "spill-deepseek-v4.1-flash",
       "name": "Spill DeepSeek V4.1 Flash",
       "models": [
-        "opencode-go-2/deepseek-v4.1-flash",
-        "opencode-go/deepseek-v4.1-flash"
+        "opencode-go-personal/deepseek-v4.1-flash",
+        "opencode-go-work/deepseek-v4.1-flash"
       ],
       "routing": "order"
     },
@@ -41,8 +41,8 @@
       "id": "spill-glm-5.3",
       "name": "Spill GLM-5.3",
       "models": [
-        "opencode-go-2/glm-5.3",
-        "opencode-go/glm-5.3"
+        "opencode-go-personal/glm-5.3",
+        "opencode-go-work/glm-5.3"
       ],
       "routing": "order"
     },
@@ -50,8 +50,8 @@
       "id": "spill-glm-5.3-flash",
       "name": "Spill GLM-5.3-Flash",
       "models": [
-        "opencode-go-2/glm-5.3-flash",
-        "opencode-go/glm-5.3-flash"
+        "opencode-go-personal/glm-5.3-flash",
+        "opencode-go-work/glm-5.3-flash"
       ],
       "routing": "order"
     },
@@ -59,8 +59,8 @@
       "id": "spill-hy4",
       "name": "Spill Hy4",
       "models": [
-        "opencode-go-2/hy4",
-        "opencode-go/hy4"
+        "opencode-go-personal/hy4",
+        "opencode-go-work/hy4"
       ],
       "routing": "order"
     },
@@ -68,8 +68,8 @@
       "id": "spill-hy4-flash",
       "name": "Spill Hy4 Flash",
       "models": [
-        "opencode-go-2/hy4-flash",
-        "opencode-go/hy4-flash"
+        "opencode-go-personal/hy4-flash",
+        "opencode-go-work/hy4-flash"
       ],
       "routing": "order"
     }
