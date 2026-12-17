@@ -16,12 +16,12 @@
     "agentProfiles": [
       {
         "id": "agent_profile_mwjv4ez5_4z07t6m81ov",
-        "name": "DeepSueek V4.1 Flash 1017",
+        "name": "Default pi",
         "icon": "terminal",
         "color": "emerald",
         "provider": "pi",
         "thinkingOptionId": "high",
-        "notes": "Preferred default in every slot, not just the parent one: my entrypoint for most tasks and the default worker for delegated children. It is an orchestrator only because it is my usual entrypoint, not a reason to exclude it from worker work. Escalate to a stronger model (oracle) only when complexity, uncertainty, or blast radius is high; for medium tasks that benefit from tight feedback, pair it with a navigator instead of escalating."
+        "notes": "Default pi entrypoint; inherits pi's magpie spillover default and role roster. Escalate to oracle for high complexity, uncertainty or blast radius; pair with a navigator when tight feedback helps."
       }
     ],
     "cors": {
@@ -65,9 +65,6 @@
           "/Users/sett/.local/bin/claude"
         ]
       }
-    },
-    "metadataGeneration": {
-      "providers": []
     }
   }
 }

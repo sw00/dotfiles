@@ -2224,17 +2224,14 @@ check_has "fish: pi-check is the read-only posture (indirect writers hidden)" \
 check_not "pi settings: kimi removed from the cycle set" \
     'kimi' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
-# The OpenRouter kimi twin existed to mirror the roster's kimi entry; with the
-# primary gone it was an orphan hanging off nothing.
-check_not "pi models: orphaned kimi OpenRouter twin removed" \
+# The unused OpenRouter provider registration (two stale manual models and an
+# OPENROUTER_API_KEY reference) is gone; magpie is the only non-direct route.
+check_not "pi models: unused OpenRouter provider removed" \
+    'openrouter' "$DOTFILES/base/pi/.pi/agent/models.json"
+# Keep the roster tombstones: a retired model must not return under any provider.
+check_not "pi models: retired kimi models stay out of models.json" \
     'kimi' "$DOTFILES/base/pi/.pi/agent/models.json"
-
-# Haiku left the roster outright (the reviewer moved to the Hy4 flash tier; the
-# `-free` sibling is barred above, so the paid id is the one that ships). Its
-# OpenRouter twin mirrored that roster entry, so it is an orphan by the same rule
-# as kimi — the Claude Code bridge keeps Sonnet/Opus for manual escalation, which
-# is a different file and not what this tombstone is about.
-check_not "pi models: orphaned haiku OpenRouter twin removed" \
+check_not "pi models: retired haiku models stay out of models.json" \
     'claude-haiku' "$DOTFILES/base/pi/.pi/agent/models.json"
 
 # The roster table calls one model the daily driver, the README says web
@@ -3110,10 +3107,9 @@ if set(ids) != want:
     sys.exit("declared groups differ from the spillover set: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_TEMPLATE"
-# The baseline direct provider: no routing-group ids in models.json, and the
-# hy4-flash workaround row stays while PiG 0.9.0 implements pi 1.7.0 (which lists
-# only hy4-flash-free). `magpie pi default` removed magpie's whole provider entry
-# from models.json, so only the direct opencode-go row is asserted here.
+# The baseline direct provider: no auto/* routing-group ids in models.json, the
+# direct opencode-go block keeps the PiG 0.9.0 hy4-flash guard row, and only the
+# deepseek escape override survives.
 _MAGPIE_MODELS="$DOTFILES/base/pi/.pi/agent/models.json"
 check "pi models: models.json parses and carries no auto/* model id anywhere" \
     python3 -c '
@@ -3133,14 +3129,17 @@ walk(d)
 if bad:
     sys.exit("auto/* model ids survive: %r" % (sorted(set(bad)),))
 ' "$_MAGPIE_MODELS"
-check "pi models: direct opencode-go provider keeps the hy4-flash workaround row" \
+check "pi models: direct opencode-go block keeps the hy4-flash row and deepseek-only override" \
     python3 -c '
 import json, sys
-prov = json.load(open(sys.argv[1]))["providers"]
-models = (prov.get("opencode-go") or {}).get("models") or []
-ids = [m.get("id") for m in models]
-if "hy4-flash" not in ids:
-    sys.exit("opencode-go lost the hy4-flash workaround row (PiG 0.9.0 / pi 1.7.0 needs it): %r" % (ids,))
+p = (json.load(open(sys.argv[1])).get("providers") or {}).get("opencode-go") or {}
+if [m.get("id") for m in p.get("models") or []] != ["hy4-flash"]:
+    sys.exit("opencode-go lost the hy4-flash guard row (PiG 0.9.0 / pi 1.7.0 needs it): %r"
+             % (p.get("models"),))
+want = {"deepseek-v4.1-flash": {"contextWindow": 420000, "maxTokens": 32768}}
+if p.get("modelOverrides") != want:
+    sys.exit("opencode-go modelOverrides drifted from deepseek-only: %r"
+             % (p.get("modelOverrides"),))
 ' "$_MAGPIE_MODELS"
 check "pi models: magpie provider targets loopback and exposes exactly the template's spillover groups" \
     python3 -c '
@@ -4580,6 +4579,20 @@ if not any(p.get("provider") == "pi" and p.get("thinkingOptionId") == "high"
            for p in profiles):
     sys.exit("no agentProfile with provider=pi thinkingOptionId=high: %r"
              % ([{k: p.get(k) for k in ("provider", "thinkingOptionId")} for p in profiles],))
+' "$_PASEO_CFG"
+check "paseo: only pi and claude are active; built-in providers stay explicitly disabled" \
+    python3 -c '
+import json, sys
+agents = json.load(open(sys.argv[1])).get("agents") or {}
+prov = agents.get("providers") or {}
+for name in ("codex", "copilot", "opencode", "antigravity", "muse"):
+    if (prov.get(name) or {}).get("enabled") is not False:
+        sys.exit("%s must keep enabled:false (missing defaults to enabled in Paseo 0.21.5)" % name)
+for name in ("pi", "claude"):
+    if not (prov.get(name) or {}).get("command"):
+        sys.exit("%s provider command missing" % name)
+if "metadataGeneration" in agents:
+    sys.exit("paseo empty metadataGeneration block returned")
 ' "$_PASEO_CFG"
 
 # Every other file in ~/.paseo is runtime state (agents/, projects/, schedules/,

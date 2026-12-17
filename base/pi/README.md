@@ -196,9 +196,10 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 | `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
 | `claude-bridge/claude-opus-5-5` | Exceptional manual escalation | Highest-quality premium control; Ctrl+P only |
 
-OpenRouter PAYG models remain manual-only and are not part of the curated
-cycle. Experimental `*-exp` models are also excluded from the
-normal roster. Web summaries, when requested, use the daily-driver model.
+Experimental `*-exp` models are excluded from the normal roster. Web
+summaries, when requested, use the daily-driver model. The obsolete OpenRouter
+provider registration is gone; the direct Go escape hatch above is the only
+direct vendor entry in the curated picker.
 
 ## Claude Code bridge
 
@@ -398,7 +399,6 @@ rule in `agent/AGENTS.md` applies to it exactly as to any other engine.
 | Exa (keyed API) | — | Per privacy policy: queries train models | No ZDR here — Enterprise-only, enabled per team |
 | OpenCode Go (Zen) | `deepseek-v4.1-flash` (daily driver, worker and pairing-driver subagents, on-demand web-search summaries), `glm-5.3` (oracle), `glm-5.3-flash` (pairing navigator), `hy4-flash` (reviewer), `hy4` (second reasoning rung) | No | Zero (paid tier) |
 | Anthropic (Claude Pro/Max) | `claude-sonnet-5-5`, `claude-opus-5-5` — all via the Claude Code bridge; no direct API route | No | Zero (subscription terms) |
-| OpenRouter | varies by upstream | Configurable | Depends on upstream |
 
 **Caveat:** OpenCode Go's **free** tier models (suffixed `-free`) explicitly
 permit training. None are in the catalog today, and `check.sh` enforces that
@@ -406,11 +406,6 @@ permit training. None are in the catalog today, and `check.sh` enforces that
 free of `-free`
 variants. The summary model here is the paid `deepseek-v4.1-flash` (no suffix)
 — safe.
-
-**OpenRouter:** ZDR is opt-in via OR's privacy settings, and upstream provider
-data policies vary. The `models.json` registration below sets
-`openRouterRouting.data_collection: "deny"` for every OR model. The OpenRouter
-dashboard is configured for ZDR-only routing with model training disabled.
 
 ## Observability
 
@@ -464,7 +459,7 @@ prevent regressions.
     ├── settings.desired.json    tracked INTENT: provider, default model, cycle set
     │                           (pi never reads this file; the live one is
     │                            ~/.pi/agent/settings.json, host-local/untracked)
-    ├── models.json              OpenRouter provider registration (shared core; env-var key)
+    ├── models.json              magpie groups + direct opencode-go escape override
     ├── claude-bridge.json       Claude Code bridge provider + AskClaude config
     ├── AGENTS.md                global rules (web search hygiene)
     ├── APPEND_SYSTEM.md         escalation ladder (always-on; keep lean)

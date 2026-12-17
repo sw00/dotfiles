@@ -13,8 +13,7 @@
   ],
   "compaction": {
     "modelOverrides": {
-      "magpie/group/spill-glm-5.3": { "reserveTokens": 250000 },
-      "opencode-go/glm-5.3": { "reserveTokens": 250000 }
+      "magpie/group/spill-glm-5.3": { "reserveTokens": 250000 }
     }
   },
   "extensions": [
