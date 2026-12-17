@@ -21,8 +21,10 @@ worktree-path = "{{ repo_path }}/__worktrees/{{ branch | sanitize }}"
 # — into the clone's own exclude file, never the repo's .gitignore, which would force a
 # commit into every repository wt is used in.
 #
-# post-start is create-only (measured: it does not re-fire on later switches) and runs
-# with cwd = the new worktree. It exports NO worktrunk template variables, so the
-# script derives the repo from $PWD through git; see bin/wt-exclude.
-[post-start]
+# pre-start is create-only (measured: it does not re-fire on later switches), runs with
+# cwd = the new worktree, and blocks --execute and post-start until it finishes — so an
+# agent launched by `wt switch --create -x` (or a Paseo local workspace opened right away)
+# starts with the team harness links already in place. It exports NO worktrunk template
+# variables, so the script derives the repo from $PWD through git; see bin/wt-exclude.
+[pre-start]
 exclude = "$HOME/bin/wt-exclude"

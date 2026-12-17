@@ -1,7 +1,8 @@
 # Agent stack — ownership and degradation
 
 One plane owns each fact. pi owns in-session policy and model intent. magpie is a
-local model gateway and account/catalog owner, never a config writer. Paseo owns
+local model gateway and account/catalog owner; the files it does write, and what catches
+each write, are in `base/magpie/README.md`. Paseo owns
 launch, remote UI, workspaces and schedules. The dotfiles repo is the substrate:
 stow, mise, git-crypt, bootstrap and launch wiring.
 
@@ -12,7 +13,7 @@ stow, mise, git-crypt, bootstrap and launch wiring.
 | Model selection | pi template (`base/pi/.pi/agent/settings.desired.json`) owns default provider (`magpie`), role roster, curated groups and thinking defaults; `base/magpie/desired.json` owns the spillover groups and the rotate spread sibling, membership order (Personal then Work) and routing (`order` spill, `rotate` spread) | magpie serves the requested id: the deepseek default is the rotate spread group (sessions alternate across OpenCode Personal and Work), the spill groups fail over Personal then Work; Paseo may pick role/effort at launch (its profile `thinkingOptionId` equals pi's `defaultThinkingLevel`, check.sh-pinned) and override model and thinking level per session from the app or the phone (`update_agent` settings), which is why the profile carries no `model` field |
 | Credentials and keys | `secrets/env.fish` (git-crypt) is the stored source; magpie holds a runtime copy seeded when a provider is created (rotation is manual until key reconciliation lands) | pi's default now runs through local magpie with a placeholder loopback key; pi's auth still keeps the direct OpenCode key for the curated direct escape hatch. Claude Code stays on direct Claude Pro. No gateway key is needed on loopback; a key for remote clients or cost caps comes from env or a `!command` getter, never a stowed literal |
 | Skills | repo pins + `~/.agents/skills` | magpie's library stays off; Paseo ships only its own app skills |
-| MCP definitions | magpie library + router for global personal-account capability servers (target: library is empty and the router is off today) | Paseo owns its orchestration MCP; project servers stay in the project's own files (`.mcp.json`, `.pi/mcp.json`) |
+| MCP definitions | `magpie-apply` from `base/magpie/desired.json`'s `mcp` block owns the global personal entries in pi (`~/.pi/agent/mcp.json`) and Claude Code (`~/.claude.json`); magpie's library owns only clients dotfiles does not manage (Claude Desktop, Claude-3p, Cline CLI, Copilot CLI) and ticks no agent dotfiles owns | Paseo owns its orchestration MCP (session-injected); project servers stay in the project's own files (`.mcp.json`, `.pi/mcp.json`), rendered by workbench; the MCP router is off by decision (§MCP rule) |
 | Tool calls | the running harness: pi session tools, Claude Code native tools | magpie never denies a tool call; one writer per MCP config file |
 | Guards | pi hooks L2–L4 (`base/pi`); Claude Code `permissions.deny` + `PreToolUse` hook (`base/claude`; hook wrapper fixture-tested, deny glob not yet live-tested); nono via `paseo-agent-env` (declared, not attached) | magpie; redaction stays off. Claude Code's own artifact surfaces are off (`enableArtifact: false`): artifacts go through the `magpie-artifacts` MCP server in pi and Claude Code, which publishes private pages on this computer |
 | Launch, remote, schedules | Paseo | pi stays usable directly from tmux. One session is attachable from every surface: `paseo attach <id>` streams a running Paseo agent in the CLI, `paseo import <id>` brings an existing pi session into the app (desktop or phone), and pi's own `--continue` / `--resume` / `--session` reopen the same session file in tmux |
@@ -26,25 +27,43 @@ pinned off. See `docs/AGENT-SAFETY.md` §6.
 
 ## MCP rule
 
-- **Global personal-account capability servers** belong in magpie's library behind its
-  router; each agent then gets one `magpie` endpoint. Not built yet: the library is
-  empty and the router is off. The one MCP server registered today is the magpie
-  app's own `magpie-artifacts`: `magpie-apply` writes that entry into pi's
-  `~/.pi/agent/mcp.json` and Claude Code's `~/.claude.json` from the template's
-  `mcp` block.
-- **Paseo's orchestration MCP** belongs to Paseo. **Project servers** stay local in the
-  project's own config (currently the read-only `metabase` and `linear` HTTP servers).
-  Use `router <name> direct` only for a server that needs the agent's cwd.
-- **One writer per MCP config file.** magpie never writes a file Paseo also writes; if
-  Paseo's `injectIntoAgents` and magpie's router target the same pi file, pick one
-  writer before enabling the router.
-- **magpie library instructions and skills stay off.** magpie never writes agent
-  settings, instructions or skills files; the router's host-local MCP client entries
-  are the one exception. It DOES rewrite the model list in pi's models.json on every
-  live provider/group change (the stowed repo file, via its symlink; see
-  `docs/GOTCHAS.md` §magpie) — the curated clamps must be restored from git after a
-  live magpie change. Host-only servers use `--local`; credentials live with the
-  library server and are not synced unsealed.
+- **Global personal-account servers** for pi and Claude Code are written by `magpie-apply`
+  from the template's `mcp` block: one owner, drift-checked with `-n`, sandbox-tested.
+  Today that is the magpie app's own `magpie-artifacts` stdio server. magpie's library is
+  the owner only for clients dotfiles does not manage — Claude Desktop, its `Claude-3p`
+  sibling, the Cline CLI and the Copilot CLI — and its `magpie-artifacts` record ticks
+  `claude-desktop` only; `check.sh` fails when the record names `pi` or `claude`, because
+  the library cannot express pi's per-server `toolExposure` and a tick there is a second
+  writer on a file `magpie-apply` owns.
+- **The router stays off, by decision.** `magpie library mcp router on` would give each
+  agent one `magpie` endpoint. It loses pi's per-server `toolExposure` (the library record
+  has no field for it), costs Claude Code and pi rules their `mcp__<server>__<tool>` names,
+  moves headers and OAuth sign-ins into magpie files neither L2 nor L3 denies, makes
+  magpie-down an all-MCP outage, and can carry no team server (teammates do not run
+  magpie). Revisit only if three or more shared personal servers exist; a server that
+  reads its project from its cwd needs `router <name> direct`.
+- **Paseo's orchestration MCP** belongs to Paseo: session-injected, no file, so it conflicts
+  with nothing. **Project servers** stay local in the project's own config (the read-only
+  `metabase` and `linear` HTTP servers in workbench). Every harness reads its project MCP
+  from the directory it starts in, never from an ancestor — which is why workbench links
+  `.pi/mcp.json` per repo and the `wt` pre-start hook links it into each worktree.
+- **One writer per MCP config file.** magpie never writes a file Paseo also writes, and the
+  library ticks no agent dotfiles owns.
+- **Adhoc MCP connectors are accepted; standard workflows are not.** claude.ai account
+  connectors (Linear, Grafana Cloud, Gmail, Drive, Calendar, Notion) arrive in Claude Code
+  as unguarded `mcp__claude_ai_*` tools with write capability and no deny. Accepted
+  2026-12-17 for spontaneous, interactive work on the owner's own behalf: a connector
+  authenticates as the person and carries none of the script discipline, so a ticket,
+  release or live-infra read that the workbench owns goes through its skills, wrappers and
+  guards, never the connector.
+- **magpie library instructions and skills stay off**, and `~/.agents/skills` keeps owning
+  skills. magpie is not a passive endpoint: it rewrites pi's `models.json` through the stow
+  symlink on a live provider/group change (clamped by `check.sh`; see `docs/GOTCHAS.md`
+  §magpie), set pi's `model` from its Agents page, and wrote `~/.claude/settings.json`
+  through its symlink once (2026-12-17). `base/magpie/README.md` carries the writes/catches
+  table; never run `magpie pi <model>`, `magpie use`, `magpie <agent> disconnect` or
+  `magpie uninstall` against pi. Host-only library servers use `--local`; credentials live
+  with the library server and are not synced unsealed.
 - **MCP guard gap.** pi's L2–L4 hooks match pi tool names, not arbitrary MCP tool
   names. A remote-mutating MCP tool is unguarded until its name is added to a rule, the
   server gets a read-only token, or the residual is recorded. Claude Code needs the
@@ -63,6 +82,13 @@ works because it is local. pi's default provider is `magpie`, so new pi sessions
 fail loudly until a human switches to the direct `opencode-go/deepseek-v4.1-flash`
 picker entry or uses the terminal-only `creds` escape hatch. Paseo-launched agents
 use the default and have no automatic fallback when a provider request fails.
+
+**A Paseo agent in a `~/.paseo/worktrees` worktree.** The launcher scopes credentials to the
+directory the session starts in, so that worktree gets no `.envrc` scope: no team keys, no
+team MCP, no deny rules. It fails loudly at the first wrapper call. Team work runs in a
+`wt` workstream at `<repo>/__worktrees/<branch>` — under the workspace `.envrc`, with the
+team harness files linked in by the `pre-start` hook — opened in Paseo as a local
+workspace on that directory.
 
 **A Go subscription out of quota.** Measured 2026-12-17 with a stub drill: a
 rotate group whose first member answered 429 (`rate limited`), 429

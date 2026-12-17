@@ -2966,8 +2966,11 @@ check "magpie: README records the update posture (noAutoUpdate off-default, stab
 check "magpie: README records the settings/governance schema and the CLI verbs" \
     bash -c 'for p in "magpie settings set" "settings get" "accounts discovery" "sessions read" accountsDiscovery sessionsRead; do grep -q -- "$p" "$1" || exit 1; done' \
     _ "$_MAGPIE_README"
-check_has "magpie: README records the endpoint/never-a-writer posture" \
-    'endpoint, never a writer' "$_MAGPIE_README"
+check_has "magpie: README records the endpoint/never-an-owner posture" \
+    'endpoint, never an owner' "$_MAGPIE_README"
+check "magpie: README carries the writes/catches table and the never-drive-pi rule" \
+    bash -c 'for p in "this table is what catches each write" "Never drive pi from magpie" "magpie pi <model>"; do grep -q -- "$p" "$1" || exit 1; done' \
+    _ "$_MAGPIE_README"
 check "magpie: README records the mcp block and the promote path" \
     bash -c 'for p in "magpie-artifacts" "--promote" "live-only" ".claude.json"; do grep -q -- "$p" "$1" || exit 1; done' \
     _ "$_MAGPIE_README"
@@ -3097,6 +3100,37 @@ if s.get("toolExposure") != {"artifact_data": "direct", "artifact_guide": "direc
                                 "publish_artifact": "direct"}:
     sys.exit("magpie-artifacts toolExposure drifted: %r" % (s.get("toolExposure"),))
 ' "$_MAGPIE_TEMPLATE"
+# The library and magpie-apply are the two writers that can reach the same MCP client
+# files. The template's mcp block is the single owner for pi and Claude Code (it is the
+# only one that can carry pi's per-server toolExposure); magpie's library owns only the
+# clients dotfiles does not manage. The Library page is clickable, so catch a re-tick
+# here rather than meeting a quiet second writer later.
+if [ -f "$HOME/.config/magpie/library.json" ]; then
+    check "magpie: the library targets no agent dotfiles owns (pi, claude)" \
+        python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+bad = []
+for s in d.get("mcp") or []:
+    hit = [a for a in (s.get("agents") or []) if a in ("pi", "claude")]
+    if hit:
+        bad.append("mcp %r %r" % (s.get("name"), hit))
+ins = (d.get("instructions") or {}).get("agents") or []
+hit = [a for a in ins if a in ("pi", "claude")]
+if hit:
+    bad.append("instructions %r" % (hit,))
+for k in d.get("skills") or []:
+    if isinstance(k, dict):
+        hit = [a for a in (k.get("agents") or []) if a in ("pi", "claude")]
+        if hit:
+            bad.append("skill %r %r" % (k.get("name"), hit))
+if bad:
+    sys.exit("the library targets agents dotfiles owns: " + "; ".join(bad))
+' "$HOME/.config/magpie/library.json"
+else
+    _skip "magpie: the library targets no agent dotfiles owns (pi, claude)" \
+        "no live magpie library on this host (CI)"
+fi
 check "magpie: template groups are five personal-first order spillovers plus one rotate spread sibling" \
     python3 -c '
 import json, re, sys
@@ -3958,9 +3992,9 @@ check "repo-list: --stdin passes the roots through unchanged" \
 # wt owns git worktrees; it does NOT own tmux windows, session ids or agent state.
 # Two upstream facts drive the shape here, and neither is visible from the code that
 # depends on them: worktrunk writes no info/exclude (so __worktrees/ would pollute git
-# status), and its post-start hook runs in the BACKGROUND with no template variables in
-# the environment. The wt-free block below is the real guard — CI installs no mise, so
-# every wt-gated check is merely deferred there.
+# status), and its pre-start hook runs with no template variables in the environment and
+# blocks creation until it finishes. The wt-free block below is the real guard — CI
+# installs no mise, so every wt-gated check is merely deferred there.
 section "worktrunk (wt)"
 
 _WT_PKG="$DOTFILES/base/worktrunk"
@@ -3971,8 +4005,10 @@ _WT_MISE="$DOTFILES/base/mise/.config/mise/config.toml"
 
 check_has "wt: worktrees land inside the repo at __worktrees/" \
     '^worktree-path = ".*__worktrees/' "$_WT_CFG"
-check "wt: a user post-start hook runs wt-exclude" bash -c \
-    'grep -A1 -x "\[post-start\]" "$1" | grep -q "^exclude = .*wt-exclude"' _ "$_WT_CFG"
+# pre-start, not post-start: the harness links must exist before `wt switch --create -x`
+# can launch an agent, and pre-start blocks until the hook returns.
+check "wt: a user pre-start hook runs wt-exclude" bash -c \
+    'grep -A1 -x "\[pre-start\]" "$1" | grep -q "^exclude = .*wt-exclude"' _ "$_WT_CFG"
 check "wt: wt-exclude is executable (an unrunnable hook fails silently)" \
     test -x "$_WT_EXCL"
 check_has "wt: mise pins worktrunk at an exact version" \
@@ -4033,9 +4069,57 @@ printf 'x\n' > "$_wt_d/pad/__worktrees/demo/f"
 check "wt-exclude: __worktrees/ stays out of status AND out of add -A" bash -c \
     'cd "$1" && ! git status --porcelain | grep -q __worktrees &&
      git add -A && ! git ls-files | grep -q __worktrees' _ "$_wt_d/pad"
+# The team harness links: pi reads .pi/mcp.json and .pi/extensions from the directory it
+# starts in, Claude Code .claude/settings.json, Codex .codex/rules — never an ancestor, so
+# a worktree without them starts with no team MCP and no live-infra deny rules.
+mkdir -p "$_wt_d/link/ws/.pi/extensions" "$_wt_d/link/ws/.claude" "$_wt_d/link/ws/.codex/rules" \
+    "$_wt_d/link/ws/work/repo"
+: > "$_wt_d/link/ws/.envrc"
+printf '{}' > "$_wt_d/link/ws/.pi/mcp.json"
+printf '{}' > "$_wt_d/link/ws/.claude/settings.json"
+printf 'x' > "$_wt_d/link/ws/.codex/rules/live-infra.rules"
+git init -q -b main "$_wt_d/link/ws/work/repo"
+git -C "$_wt_d/link/ws/work/repo" -c commit.gpgsign=false -c user.email=c@example.invalid \
+    -c user.name=c commit -q --allow-empty -m init
+git -C "$_wt_d/link/ws/work/repo" worktree add -q \
+    "$_wt_d/link/ws/work/repo/__worktrees/slug" -b slug 2>/dev/null
+( cd "$_wt_d/link/ws/work/repo/__worktrees/slug" && "$_WT_EXCL" )
+check "wt-exclude: links the workspace's team harness files into a new worktree" bash -c \
+    'w="$1/link/ws/work/repo/__worktrees/slug"
+     for f in .pi/mcp.json .pi/extensions .claude/settings.json .codex/rules/live-infra.rules; do
+         [ -L "$w/$f" ] || exit 1
+     done' _ "$_wt_d"
+check "wt-exclude: each linked file is ignored in the worktree" bash -c \
+    'cd "$1/link/ws/work/repo/__worktrees/slug" || exit 1
+     for f in .pi/mcp.json .pi/extensions .claude/settings.json .codex/rules/live-infra.rules; do
+         [ -L "$f" ] || exit 1
+         git check-ignore -q "$f" || exit 1
+     done
+     [ -z "$(git status --porcelain)" ] || exit 1' _ "$_wt_d"
+check "wt-exclude: a worktree outside any workspace gets no team links" bash -c \
+    'git init -q -b main "$1/personal/repo"
+     git -C "$1/personal/repo" -c commit.gpgsign=false -c user.email=c@example.invalid \
+         -c user.name=c commit -q --allow-empty -m init
+     git -C "$1/personal/repo" worktree add -q "$1/personal/repo/__worktrees/x" -b x 2>/dev/null
+     ( cd "$1/personal/repo/__worktrees/x" && "$2" ) || exit 1
+     [ ! -e "$1/personal/repo/__worktrees/x/.pi/mcp.json" ]' _ "$_wt_d" "$_WT_EXCL"
+# A repo below a sandboxed HOME that carries its own $HOME/.envrc and $HOME/.pi/mcp.json:
+# $HOME is never a workspace, and the fake HOME under /var proves the physical-path compare
+# (git answers /private/var, and a string compare would walk past the stop).
+check "wt-exclude: a \$HOME/.envrc is not a workspace (no team links, alias paths)" bash -c '
+    t="$1/h"; mkdir -p "$t/.pi" "$t/repo"
+    : > "$t/.envrc"; printf "{}" > "$t/.pi/mcp.json"
+    git init -q -b main "$t/repo"
+    git -C "$t/repo" -c commit.gpgsign=false -c user.email=c@example.invalid -c user.name=c \
+        commit -q --allow-empty -m init
+    git -C "$t/repo" worktree add -q "$t/repo/__worktrees/x" -b x 2>/dev/null
+    ( cd "$t/repo/__worktrees/x" && HOME="$t" "$2" ) || exit 1
+    [ ! -e "$t/repo/__worktrees/x/.pi/mcp.json" ]' _ "$_wt_d" "$_WT_EXCL"
+check_has "wt: the contract records that the hook links the team harness files" \
+    'links the workspace' "$_WT_DOC"
 
 # End to end through the real binary: full mode only (it creates a worktree and waits for
-# a background hook), and only with a USABLE wt — command -v is not enough, since a mise
+# a pre-start hook), and only with a USABLE wt — command -v is not enough, since a mise
 # shim with no version selected answers "No version is set for shim", and WSL leaks
 # Windows Terminal's wt.exe through interop.
 _wt_usable=0
@@ -4075,7 +4159,7 @@ if _full && [ "$_wt_usable" = 1 ]; then
         fi
         sleep 1
     done
-    check "wt: the post-start hook keeps __worktrees/ out of git status" \
+    check "wt: the pre-start hook keeps __worktrees/ out of git status" \
         test "$_wt_ok" = 1
 else
     _defer 2
@@ -4841,9 +4925,10 @@ if host not in (d.get("hostnames") or []):
 ' "$_PASEO_CFG"
 
 # The daemon starts under launchd with no direnv hook, so both enabled harnesses launch
-# through paseo-agent-env, which hands an agent the .envrc scope of its SOURCE repo and
-# no wider (docs/AGENT-SAFETY.md §5, 2026-11-21). A provider without it either fails MCP
-# auth or, under a blanket `direnv exec`, leaks the work credentials into ~/dotfiles.
+# through paseo-agent-env, which hands an agent the .envrc scope of the directory it
+# starts in and no wider (docs/AGENT-SAFETY.md §5, 2026-12-17). A provider without it
+# either fails MCP auth or, under a blanket `direnv exec`, leaks the work credentials
+# into ~/dotfiles.
 _PAE="$DOTFILES/base/paseo/bin/paseo-agent-env"
 check "paseo: pi and claude both launch through ~/bin/paseo-agent-env" \
     python3 -c '
@@ -4862,9 +4947,10 @@ check_full "paseo-agent-env: shellcheck clean as POSIX sh" shellcheck -S warning
 # Behaviour, on a sandboxed HOME with a stub direnv first on PATH (the real one needs an
 # allow, and the mise shim breaks under a fake HOME — GOTCHAS). The stub sources the
 # directory's .envrc and execs, which is all the launcher asks of direnv. The layout is
-# the real one in miniature: a work repo under a workspace .envrc, a linked worktree of
-# it under .paseo/worktrees with no .envrc above it, a personal repo with none, and a
-# $HOME/.envrc that must never count. Physical paths, or macOS's /var alias hides HOME.
+# the real one in miniature: a work repo under a workspace .envrc, a wt worktree inside
+# it and a Paseo-managed worktree under .paseo/worktrees with no .envrc above it, a
+# personal repo with none, and a $HOME/.envrc that must never count. Physical paths, or
+# macOS's /var alias hides HOME.
 _pae_d=$(cd "$(mktemp -d)" && pwd -P)
 _pae_h="$_pae_d/home"
 _pae_bin="$_pae_d/stub"
@@ -4879,18 +4965,21 @@ HOME="$_pae_h" git init -q -b main "$_pae_h/work/repo"
 HOME="$_pae_h" git -C "$_pae_h/work/repo" -c commit.gpgsign=false -c user.email=c@example.invalid \
     -c user.name=c commit -q --allow-empty -m init
 HOME="$_pae_h" git -C "$_pae_h/work/repo" worktree add -q "$_pae_h/.paseo/worktrees/x/slug" -b slug
+HOME="$_pae_h" git -C "$_pae_h/work/repo" worktree add -q "$_pae_h/work/repo/__worktrees/slug" -b inslug
 HOME="$_pae_h" git init -q -b main "$_pae_h/personal/repo"
 # $1 = directory the agent starts in, $2 = HOME, $3 = stub dir, $4 = launcher, $5 = value
 # PAE_MARK must have ("" = absent), $6 = optional PASEO_AGENT_CWD.
 _pae_mark='out=$(cd "$1" && env -i HOME="$2" PATH="$3:/usr/bin:/bin" ${6:+PASEO_AGENT_CWD="$6"} \
         "$4" sh -c "printf %s \"\${PAE_MARK-}\"") && test "$out" = "$5"'
-check "paseo-agent-env: a Paseo worktree of a work repo gets the work .envrc" \
-    bash -c "$_pae_mark" _ "$_pae_h/.paseo/worktrees/x/slug" "$_pae_h" "$_pae_bin" "$_PAE" work
+check "paseo-agent-env: a Paseo-managed worktree outside the workspace gets nothing" \
+    bash -c "$_pae_mark" _ "$_pae_h/.paseo/worktrees/x/slug" "$_pae_h" "$_pae_bin" "$_PAE" ""
+check "paseo-agent-env: a wt workstream under the workspace gets the work .envrc" \
+    bash -c "$_pae_mark" _ "$_pae_h/work/repo/__worktrees/slug" "$_pae_h" "$_pae_bin" "$_PAE" work
 check "paseo-agent-env: a repo with no .envrc below \$HOME gets nothing (\$HOME's own ignored)" \
     bash -c "$_pae_mark" _ "$_pae_h/personal/repo" "$_pae_h" "$_pae_bin" "$_PAE" ""
 check "paseo-agent-env: PASEO_AGENT_CWD, not the daemon's cwd, decides the scope" \
     bash -c "$_pae_mark" _ "$_pae_h/personal/repo" "$_pae_h" "$_pae_bin" "$_PAE" work \
-    "$_pae_h/.paseo/worktrees/x/slug"
+    "$_pae_h/work/repo/__worktrees/slug"
 check "paseo-agent-env: argv reaches the harness intact" \
     bash -c 'out=$(cd "$1" && env -i HOME="$2" PATH="$3:/usr/bin:/bin" "$4" "$3/fakebin" --version "a b") &&
         test "$out" = "$(printf -- "--version\na b")"' \

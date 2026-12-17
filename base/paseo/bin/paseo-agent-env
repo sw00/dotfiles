@@ -1,14 +1,16 @@
 #!/bin/sh
-# Paseo provider launcher: give a daemon-launched agent the direnv scope its SOURCE
-# repo would give an interactive shell, and nothing wider.
+# Paseo provider launcher: give a daemon-launched agent the direnv scope a shell in the
+# same directory would get, and nothing wider.
 #
 # The Paseo daemon is started by launchd, so no direnv hook ever ran in its environment
-# and every agent it spawns inherits none — MCP `${VAR}` headers then fail to resolve.
-# A blanket `direnv exec ~/src/lelapa` would fix that by handing the work credentials to
-# every agent on the host, ~/dotfiles included; docs/AGENT-SAFETY.md §5 forbids that.
-# So the scope is decided by the agent's source checkout, never by where its worktree
-# lives (~/.paseo/worktrees/… has no .envrc above it): a worktree of a lelapa repo gets
-# the lelapa .envrc, a worktree of ~/dotfiles gets nothing. docs/WT.md has the split.
+# and every agent it spawns inherits none. A blanket `direnv exec ~/src/lelapa` would fix
+# that by handing the work credentials to every agent on the host, ~/dotfiles included;
+# docs/AGENT-SAFETY.md §5 forbids that. So the scope is the agent's own working directory,
+# walked up to the nearest `.envrc` strictly below $HOME — direnv's own rule. Credentials
+# therefore share a scope with the rules and steering: a `wt` workstream at
+# <repo>/__worktrees/<branch> sits under the workspace .envrc and gets it (the pre-start
+# hook links the team harness files in), while a Paseo-managed worktree under
+# ~/.paseo/worktrees has no .envrc above it and gets nothing. docs/WT.md has the layout.
 #
 # Narrowing only: anything that goes wrong short of a blocked .envrc runs the command
 # bare. It never runs `direnv allow`, and it sets no variable of its own
@@ -20,14 +22,7 @@ set -eu
 
 cwd=${PASEO_AGENT_CWD:-$PWD}
 
-# Absolute git on purpose: the daemon's PATH is whatever launchd gave it. The common
-# dir of a linked worktree is the source checkout's .git, so its parent is the source.
-if common=$(/usr/bin/git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
-    src=$(dirname "$common")
-else
-    src=$cwd
-fi
-src=$(cd "$src" 2>/dev/null && pwd -P) || exec "$@"
+src=$(cd "$cwd" 2>/dev/null && pwd -P) || exec "$@"
 
 # Physical paths on both sides, or a /var → /private/var style alias hides the match.
 home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || home=

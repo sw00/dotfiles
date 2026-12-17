@@ -31,11 +31,22 @@ point is always an interactive fish shell:
 A running agent keeps the environment it started with, so a rotated token needs pi
 restarted (`C-c`, `creds pi -c` again).
 
-Division of labour: `wt` owns interactive workstreams at `<repo>/__worktrees/<branch>`;
-Paseo owns daemon and PR worktrees at `~/.paseo/worktrees`. `~/bin/paseo-agent-env` gives
-a Paseo agent the direnv scope a `wt` shell gets from its hook. It resolves the source
-checkout, so where a worktree lives never decides its credentials (`docs/AGENT-SAFETY.md`
-§5, 2026-11-21).
+Division of labour: `wt` owns workstreams at `<repo>/__worktrees/<branch>`, and that is
+where team work runs in either harness — in tmux, or opened in Paseo as a local workspace
+on its directory (`paseo workspace create --isolation local --path
+<repo>/__worktrees/<branch>`). Paseo still owns daemon and PR worktrees at
+`~/.paseo/worktrees`; those are code-only. Where a worktree lives decides everything a
+session gets: credentials follow the directory the session starts in
+(`~/bin/paseo-agent-env` walks up to the nearest `.envrc`, direnv's own rule), so a `wt`
+workstream under the workspace gets the work scope and a Paseo-managed worktree gets none
+— a loud failure that keeps credentials and rules in the same place
+(`docs/AGENT-SAFETY.md` §5, 2026-12-17). Each harness reads its team files from the
+directory it starts in, never from an ancestor, so the `pre-start` hook `~/bin/wt-exclude`
+also links the workspace's team harness files into every new worktree: `.pi/mcp.json`,
+`.pi/extensions`, `.claude/settings.json`, `.codex/rules/live-infra.rules`. It blocks
+worktree creation until they exist, so an agent launched by `wt switch --create -x` starts
+with them. The exclude file is shared with the main checkout, so those four names are
+hidden from `git status` there too.
 
 ## Two rules
 
@@ -54,9 +65,10 @@ checkout, so where a worktree lives never decides its credentials (`docs/AGENT-S
 Worktrees live at `<repo>/__worktrees/<branch>`, from the stowed
 `~/.config/worktrunk/config.toml` template: inside the repo, so they stay under the path
 prefix pi trusts and under the sesh/zoxide scope `repo-list` excludes. git does not treat
-that directory as ignored on its own, so the user `post-start` hook `~/bin/wt-exclude`
+that directory as ignored on its own, so the user `pre-start` hook `~/bin/wt-exclude`
 adds it to the clone's `info/exclude` — never to `.gitignore`, which would force a commit
-into every repo.
+into every repo. The same hook links the workspace's team harness files into the new
+worktree and excludes those too (see Credentials).
 
 The hook pads a missing final newline before appending: without that, a last line such as
 `node_modules/` would merge with `__worktrees/` and **stop** ignoring `node_modules`. It

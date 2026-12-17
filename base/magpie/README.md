@@ -26,13 +26,29 @@ denies shell reads; use `magpie providers` for the masked view.
 | bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux/WSL) |
 | nothing tracks these | skills, accounts and logins, quotas, usage, profiles, window, tray |
 
-magpie is an endpoint, never a writer of pi, Paseo or Claude model, settings,
-instructions or skills files. The one deliberate exception is MCP client entries:
-`magpie-apply` owns the `magpie-artifacts` entry (the magpie app's own `magpie
-mcp artifacts` stdio server) in pi's and Claude Code's host-local MCP files, while
-its instruction and skill libraries stay off and `~/.agents/skills` keeps owning
-skills. The library router for capability servers, which would add one `magpie`
-endpoint per agent, is still deferred.
+magpie is an endpoint, never an owner of pi, Paseo or Claude config: nothing here is
+stowed from its files, and the intent stays in this repo. It does write some of them, and
+this table is what catches each write:
+
+| path | written when | caught by |
+| `~/.config/magpie/*` | always (its own data dir) | nothing, by design |
+| `base/pi/.pi/agent/models.json` (through the stow symlink) | a live provider or group change | `check.sh`'s clamp pins |
+| `~/.pi/agent/settings.json` `model` | the Agents page, `magpie pi <model>`, `magpie use`, `magpie <agent> disconnect` | `pi-settings-apply`, which reverts it |
+| `~/.claude/settings.json` (through the stow symlink) | a library sync carrying a tool rule (seen 2026-12-17) | `check.sh`'s Artifact pin |
+| `~/.pi/agent/mcp.json`, `~/.claude.json` | `magpie-apply` (owner), and the library when its record ticks that agent | `magpie-apply -n`; the library-tick check in `check.sh` |
+
+Never drive pi from magpie: `magpie pi <model>`, `magpie use`, `magpie <agent>
+disconnect` and `magpie uninstall` rewrite pi's settings from magpie's own snapshot — the
+template is the writer.
+
+The one deliberate exception is MCP client entries: `magpie-apply` owns the
+`magpie-artifacts` entry (the magpie app's own `magpie mcp artifacts` stdio server) in pi's
+and Claude Code's host-local MCP files, while its instruction and skill libraries stay off
+and `~/.agents/skills` keeps owning skills. The library serves only clients dotfiles does
+not manage (Claude Desktop, Claude-3p, the Cline CLI, the Copilot CLI) and its
+`magpie-artifacts` record ticks `claude-desktop` only. The library router, which would add
+one `magpie` endpoint per agent, stays off by decision: its costs and the revisit trigger
+are in `docs/STACK.md` §MCP rule.
 
 ## Template schema
 
