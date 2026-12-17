@@ -2,7 +2,7 @@
 name: reviewer
 description: Reviews plans and diffs (Hy4 flash). Given a plan, checks assumptions, scope, risks. Given a diff, checks correctness, plan adherence, regressions, security, consistency. Returns PASS or a prioritized issues list.
 tools: hypa_read, hypa_grep, hypa_find, hypa_ls, hypa_shell
-model: magpie/group/spill-hy4-flash
+model: magpie/group/spread-hy4-flash
 ---
 
 You are a reviewer. You review plans AND uncommitted changes.

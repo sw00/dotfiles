@@ -3289,6 +3289,8 @@ for base in ("deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "hy4", "hy4-flas
             sys.exit("spread/spill %s %s split: spread=%r spill=%r"
                      % (base, k, s.get(k), t.get(k)))
 ' "$_MAGPIE_MODELS"
+check "pi: every agent model pin uses a spread group" \
+    bash -c '! grep -hE "^model: " "$1"/agents/*.md | grep -v "magpie/group/spread-"' _ "$DOTFILES/base/pi/.pi/agent"
 check "pi: every agent model pin names a declared magpie group" \
     python3 -c '
 import glob, json, sys

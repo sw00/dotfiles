@@ -82,9 +82,10 @@ Personal to Work when Personal runs out.
 
 Each spill group has a `spread-*` sibling listing the same two members with
 `routing: rotate`, so concurrent sessions take turns on Personal and Work for
-aggregate throughput. Only `spread-deepseek-v4.1-flash` is pi's default model and
-the worker/driver pin; the five spill groups stay `order` as the manual failover
-picks and the other four spread groups are manual picks.
+aggregate throughput. The spread groups are pi's defaults (and Paseo's, since its
+profiles carry no model): the default chat model, worker/driver, oracle, navigator,
+reviewer and web-search summaries each pin their spread ids; the five spill groups
+stay `order` as the manual failover picks.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.

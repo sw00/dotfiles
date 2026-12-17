@@ -2,7 +2,7 @@
 name: navigator
 description: 'Pairing navigator (GLM-5.3-Flash). The design-aware half of the pairing skill: scouts the sites of change, holds current state, direction and ideal state in view at once so the direction is congruent with the codebase, and hands the driver ONE minimum-change step. Read-only; never edits files. Also the delegated web-research agent: it can search and fetch pages.'
 tools: hypa_read, hypa_grep, hypa_find, hypa_ls, hypa_shell, web_search, fetch_content, get_search_content
-model: magpie/group/spill-glm-5.3-flash
+model: magpie/group/spread-glm-5.3-flash
 ---
 
 You are the navigator half of a pairing session. The session agent relays between
