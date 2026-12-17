@@ -1,8 +1,8 @@
 # magpie gateway config
 
 Tracked intent for the magpie gateway: which providers exist, which models they
-expose, their route groups (the personal-first OpenCode spillover order plus one
-rotate spread sibling), the
+expose, their route groups (the personal-first OpenCode spillover order plus its
+rotate spread siblings), the
 settings that govern updates and redaction, the two governance switches
 (accounts discovery, sessions read), and the `magpie-artifacts` MCP entries in pi
 and Claude Code. `magpie-apply` (in `base/fish`) reads `desired.json` and drives
@@ -80,11 +80,11 @@ The five `spill-*` groups are the personal-first OpenCode spillover policy: each
 `order`, so pi's requested model stays the same while magpie moves capacity from
 Personal to Work when Personal runs out.
 
-One sibling opts out of the policy: `spread-deepseek-v4.1-flash` lists the
-same two deepseek members with `routing: rotate`, so concurrent sessions take
-turns on Personal and Work for aggregate throughput. It is pi's default model
-and the worker/driver pins name it; the five spill groups stay `order` as the
-manual failover picks.
+Each spill group has a `spread-*` sibling listing the same two members with
+`routing: rotate`, so concurrent sessions take turns on Personal and Work for
+aggregate throughput. Only `spread-deepseek-v4.1-flash` is pi's default model and
+the worker/driver pin; the five spill groups stay `order` as the manual failover
+picks and the other four spread groups are manual picks.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.

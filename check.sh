@@ -1885,6 +1885,8 @@ _TS_PIN_PUBLISH_GUARD=18
 _TS_PIN_SECRET_PATHS=18
 # Dispatch-only: the extension is driven by a fake `pi`, so no case needs a tmux server.
 _TS_PIN_SETTLE_NOTIFY=6
+# Model-list trim: registration dispatch + the roster/models.json sync pins.
+_TS_PIN_MODEL_LIST_TRIM=5
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -1910,8 +1912,10 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
         # counted: the pure-core suite passing is not evidence that the hook blocks.
         check "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
             _ts_suite_count publish-guard.test.ts "$_TS_PIN_PUBLISH_GUARD"
+        check "pi: model-list-trim suite passes $_TS_PIN_MODEL_LIST_TRIM/$_TS_PIN_MODEL_LIST_TRIM (count pinned)" \
+            _ts_suite_count model-list-trim.test.ts "$_TS_PIN_MODEL_LIST_TRIM"
     else
-        _defer 3
+        _defer 4
     fi
 else
     _skip "pi: publish-scan suite passes $_TS_PIN_PUBLISH_SCAN/$_TS_PIN_PUBLISH_SCAN (count pinned)" \
@@ -1919,6 +1923,8 @@ else
     # Same gap, same reason: without this line the wiring suite vanished silently
     # on every host whose node cannot strip types.
     _skip "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
+        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
+    _skip "pi: model-list-trim suite passes $_TS_PIN_MODEL_LIST_TRIM/$_TS_PIN_MODEL_LIST_TRIM (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
 fi
 
@@ -2164,7 +2170,7 @@ if training.lower().startswith('no'):
 # every 5 minutes, so pi and the claude CLI rotated the same refresh token.
 # Route B: the bridge inherits Claude Code's own auth and stays INSTALLED for
 # deliberate `--model claude-bridge/...` escalation, but the curated picker is
-# the five magpie spillover groups, their rotate spread sibling, plus one direct
+# the five magpie spillover groups, their rotate spread siblings, plus one direct
 # opencode-go escape hatch. pi's
 # native `/login` route is third-party-repriced and keeps no credential
 # (docs/GOTCHAS.md), so an `anthropic/*` pin here would 400 or bill extra usage.
@@ -2338,6 +2344,11 @@ check "pi: hypa runs additive (replace mode kills the skills section)" \
 _guard_ts="$DOTFILES/base/pi/.pi/agent/extensions/loadout-guard.ts"
 check "pi: loadout-guard hides read and bash declarations" \
     grep -q '\[.read., .bash.' "$_guard_ts"
+# Paseo's model list is pi's RPC catalogue, trimmed by this extension; without it the
+# list is every model of every provider (docs/GOTCHAS.md).
+_trim_ts="$DOTFILES/base/pi/.pi/agent/extensions/model-list-trim.ts"
+check "pi: model-list-trim trims opencode-go at load and claude-bridge on session_start" \
+    bash -c 'test -f "$1" && grep -q "register(\"opencode-go\"" "$1" && grep -q "session_start" "$1"' _ "$_trim_ts"
 check_not "pi: README no longer documents hypa replace mode" \
     'in \*\*replace mode\*\*' "$DOTFILES/base/pi/README.md"
 
@@ -3131,15 +3142,15 @@ else
     _skip "magpie: the library targets no agent dotfiles owns (pi, claude)" \
         "no live magpie library on this host (CI)"
 fi
-check "magpie: template groups are five personal-first order spillovers plus one rotate spread sibling" \
+check "magpie: template groups are five personal-first order spillovers plus five rotate spread siblings" \
     python3 -c '
 import json, re, sys
 tpl = json.load(open(sys.argv[1]))
 gs = tpl.get("groups")
 spill = {"spill-deepseek-v4.1-flash", "spill-glm-5.3", "spill-glm-5.3-flash",
          "spill-hy4", "spill-hy4-flash"}
-spread = "spread-deepseek-v4.1-flash"
-want = spill | {spread}
+spread = {"spread-" + s[len("spill-"):] for s in spill}
+want = spill | spread
 
 def slug(name):
     s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
@@ -3164,7 +3175,7 @@ for g in gs:
     if g["id"] != slug(g["name"]):
         sys.exit("group id %r is not the slug of its name %r (magpie derives the id on add)"
                  % (g["id"], g["name"]))
-    expected = "rotate" if g["id"] == spread else "order"
+    expected = "rotate" if g["id"] in spread else "order"
     if g["routing"] != expected:
         sys.exit("group %s routing is %r (want %s)" % (g["id"], g["routing"], expected))
     ms = g.get("models")
@@ -3193,10 +3204,10 @@ if set(ids) != want:
     sys.exit("declared groups differ from the declared group set: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 byid = {g["id"]: g for g in gs}
-if byid.get(spread, {}).get("models") != byid.get("spill-deepseek-v4.1-flash", {}).get("models"):
-    sys.exit("spread group members differ from the spill deepseek group: %r vs %r"
-             % (byid.get(spread, {}).get("models"),
-                byid.get("spill-deepseek-v4.1-flash", {}).get("models")))
+for sid in sorted(spread):
+    twin = "spill-" + sid[len("spread-"):]
+    if byid.get(sid, {}).get("models") != byid.get(twin, {}).get("models"):
+        sys.exit("spread group members differ from their spill twin: %s vs %s" % (sid, twin))
 ' "$_MAGPIE_TEMPLATE"
 # The baseline direct provider: no auto/* routing-group ids in models.json, the
 # direct opencode-go block keeps the PiG 0.9.0 hy4-flash guard row, and only the
@@ -3252,9 +3263,10 @@ if len(ids) != len(set(ids)) or set(ids) != want:
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
 # The clamps are policy, but some of them are written more than once in models.json:
 # the deepseek clamp in the spill row, the spread row and the direct opencode-go
-# override, and the hy4-flash cost in the group and the direct row. The deepseek-v4/v4.1 split survived because nothing
+# override, the hy4-flash cost in the group and the direct row, and every spread row
+# copied from its spill twin. The deepseek-v4/v4.1 split survived because nothing
 # compared the copies.
-check "pi models: the deepseek clamp and spread copy, and the hy4-flash cost, agree" \
+check "pi models: the deepseek clamp, the spread copies, and the hy4-flash cost, agree" \
     python3 -c '
 import json, sys
 provs = json.load(open(sys.argv[1])).get("providers") or {}
@@ -3269,11 +3281,13 @@ dm = {m.get("id"): m for m in direct.get("models") or []}
 h, d = groups.get("group/spill-hy4-flash") or {}, dm.get("hy4-flash") or {}
 if h.get("cost") != d.get("cost"):
     sys.exit("hy4-flash cost split: group=%r direct=%r" % (h.get("cost"), d.get("cost")))
-s = groups.get("group/spread-deepseek-v4.1-flash") or {}
-for k in ("contextWindow", "maxTokens", "cost", "thinkingLevelMap", "input", "reasoning"):
-    if s.get(k) != g.get(k):
-        sys.exit("spread/spill deepseek %s split: spread=%r spill=%r"
-                 % (k, s.get(k), g.get(k)))
+for base in ("deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "hy4", "hy4-flash"):
+    s = groups.get("group/spread-" + base) or {}
+    t = groups.get("group/spill-" + base) or {}
+    for k in ("contextWindow", "maxTokens", "cost", "thinkingLevelMap", "input", "reasoning"):
+        if s.get(k) != t.get(k):
+            sys.exit("spread/spill %s %s split: spread=%r spill=%r"
+                     % (base, k, s.get(k), t.get(k)))
 ' "$_MAGPIE_MODELS"
 check "pi: every agent model pin names a declared magpie group" \
     python3 -c '
