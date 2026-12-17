@@ -38,19 +38,14 @@
   },
   "pluginsEnabled": true,
   "plugins": {
-    "follow-up": {
-      "source": "directory",
-      "path": "/Users/sett/.paseo/plugins/follow-up/3a271379-4798-413e-ac4a-307126ba71c9/node_modules/paseo-follow-up",
-      "enabled": true
-    },
-    "beautiful-chat": {
-      "source": "directory",
-      "path": "/Users/sett/.paseo/plugins/beautiful-chat/35f7d596-1c05-4d42-8265-826879afdcc6/checkout",
-      "enabled": false
-    },
     "send-to-paseo": {
       "source": "directory",
       "path": "/Users/sett/.paseo/plugins/send-to-paseo/a4816f1b-35e4-45ea-98a9-fa17aea309b0/node_modules/send-to-paseo",
+      "enabled": true
+    },
+    "better-paseo": {
+      "source": "directory",
+      "path": "/Users/sett/.paseo/plugins/better-paseo/b740819e-f884-46e2-bd5d-364ff0f773ca/checkout",
       "enabled": true
     }
   },

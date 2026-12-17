@@ -36,15 +36,6 @@
             "timeout": 10
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs' ]; then node \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs'; fi # paseo-follow-up-hook",
-            "timeout": 10
-          }
-        ]
       }
     ],
     "Stop": [
@@ -54,15 +45,6 @@
           {
             "type": "command",
             "command": "if [ -n \"$PASEO_TERMINAL_ID\" ]; then \"${PASEO_HOOK_CLI:-paseo}\" hooks claude Stop; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs' ]; then node \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs'; fi # paseo-follow-up-hook",
             "timeout": 10
           }
         ]
@@ -99,28 +81,6 @@
           {
             "type": "command",
             "command": "if [ -n \"$PASEO_TERMINAL_ID\" ]; then \"${PASEO_HOOK_CLI:-paseo}\" hooks claude Notification; fi",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs' ]; then node \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs'; fi # paseo-follow-up-hook",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs' ]; then node \"$HOME\"/'.paseo/plugin-data/follow-up/agent-hook.mjs'; fi # paseo-follow-up-hook",
             "timeout": 10
           }
         ]
