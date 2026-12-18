@@ -21,7 +21,7 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   lighter. Trigger: the next time a value-taking flag is added, or a publish shape is
   missed.
 
-## Open — models: one catalog row, one spillover drill
+## Open — models: one catalog row, one quota drill
 
 - [ ] **Quota exhaustion is still undrilled on the live subscriptions.** Gateway-level failover
   landed 2026-12-17: five `group/<model>` groups in `base/magpie/desired.json` list

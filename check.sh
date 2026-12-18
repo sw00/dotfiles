@@ -3247,16 +3247,18 @@ if len(ids) != len(set(ids)) or set(ids) != want:
     sys.exit("magpie models differ from template groups: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
-# The clamps are policy (the gateway catalog serves 1M for all three), so pin the
-# numbers rather than trusting a single copy to keep them honest.
-check "pi models: the three curated clamps hold" \
+# The limits are policy (the gateway catalog serves 1M for all three clamps), so pin
+# the numbers rather than trusting a hand edit to keep them honest.
+check "pi models: the curated clamps and the hy4 limits hold" \
     python3 -c '
 import json, sys
 provs = json.load(open(sys.argv[1])).get("providers") or {}
 groups = {m.get("id"): m for m in (provs.get("magpie") or {}).get("models") or []}
 want = {"deepseek-v4.1-flash": (420000, 32768),
         "glm-5.3": (400000, 32768),
-        "glm-5.3-flash": (500000, 131072)}
+        "glm-5.3-flash": (500000, 131072),
+        "hy4": (983040, 65536),
+        "hy4-flash": (983040, 65536)}
 for base, (ctx, out) in sorted(want.items()):
     g = groups.get("group/" + base) or {}
     if (g.get("contextWindow"), g.get("maxTokens")) != (ctx, out):
