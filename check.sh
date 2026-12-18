@@ -1887,6 +1887,9 @@ _TS_PIN_SECRET_PATHS=18
 _TS_PIN_SETTLE_NOTIFY=6
 # Model-list trim: registration dispatch + the roster/models.json sync pins.
 _TS_PIN_MODEL_LIST_TRIM=5
+# Table repair: the GFM detector, the two mechanical repairs (33 no-separator and
+# 7 col-mismatch in the 2026-12-18 scan of 1,339) and the message_end wiring.
+_TS_PIN_TABLE_REPAIR=15
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -1914,8 +1917,10 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
             _ts_suite_count publish-guard.test.ts "$_TS_PIN_PUBLISH_GUARD"
         check "pi: model-list-trim suite passes $_TS_PIN_MODEL_LIST_TRIM/$_TS_PIN_MODEL_LIST_TRIM (count pinned)" \
             _ts_suite_count model-list-trim.test.ts "$_TS_PIN_MODEL_LIST_TRIM"
+        check "pi: table-repair suite passes $_TS_PIN_TABLE_REPAIR/$_TS_PIN_TABLE_REPAIR (count pinned)" \
+            _ts_suite_count table-repair.test.ts "$_TS_PIN_TABLE_REPAIR"
     else
-        _defer 4
+        _defer 5
     fi
 else
     _skip "pi: publish-scan suite passes $_TS_PIN_PUBLISH_SCAN/$_TS_PIN_PUBLISH_SCAN (count pinned)" \
@@ -1925,6 +1930,8 @@ else
     _skip "pi: publish-guard wiring suite passes $_TS_PIN_PUBLISH_GUARD/$_TS_PIN_PUBLISH_GUARD (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
     _skip "pi: model-list-trim suite passes $_TS_PIN_MODEL_LIST_TRIM/$_TS_PIN_MODEL_LIST_TRIM (count pinned)" \
+        "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
+    _skip "pi: table-repair suite passes $_TS_PIN_TABLE_REPAIR/$_TS_PIN_TABLE_REPAIR (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
 fi
 

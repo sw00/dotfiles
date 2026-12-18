@@ -480,8 +480,10 @@ prevent regressions.
         ├── loadout-guard.ts     hides builtin tool declarations the hypa twins own
         ├── publish-guard.ts      L4: scans a publish payload before it leaves
         ├── settle-notify.ts      tmux ! flag on a settled or blocked agent
+        ├── table-repair.ts       inserts missing GFM table separators, escapes | in code spans
         └── lib/
-            └── secret-paths.*    the secrets/ predicate behind L2 (+ node --test)
+            ├── secret-paths.*    the secrets/ predicate behind L2 (+ node --test)
+            └── table-repair.*    GFM table scan/repair behind table-repair.ts (+ node --test)
 ```
 
 ## Shared core vs. profile

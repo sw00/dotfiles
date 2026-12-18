@@ -1,0 +1,4 @@
+#!/bin/sh
+# table-scan — count malformed GFM tables in pi session logs; no model calls.
+# Runs the detector shared with the table-repair extension (lib/table-repair.ts).
+exec node --experimental-strip-types --no-warnings "$HOME/.pi/agent/extensions/lib/table-scan.ts" "$@"
