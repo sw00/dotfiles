@@ -10,8 +10,8 @@ stow, mise, git-crypt, bootstrap and launch wiring.
 
 | Concern | Owner | Everyone else |
 |---|---|---|
-| Model selection | pi template (`base/pi/.pi/agent/settings.desired.json`) owns default provider (`magpie`), role roster, curated groups and thinking defaults; `base/magpie/desired.json` owns the spillover groups and their rotate spread siblings (the spread set are pi's and Paseo's defaults, the spill groups the manual failover picks), membership order (Personal then Work) and routing (`order` spill, `rotate` spread) | magpie serves the requested id: the deepseek default is the rotate spread group (sessions alternate across OpenCode Personal and Work), the spill groups fail over Personal then Work; Paseo may pick role/effort at launch (its profile `thinkingOptionId` equals pi's `defaultThinkingLevel`, check.sh-pinned) and override model and thinking level per session from the app or the phone (`update_agent` settings), which is why the profile carries no `model` field. Paseo's model list is pi's trimmed runtime catalogue (`extensions/model-list-trim.ts`), not `enabledModels` |
-| Credentials and keys | `secrets/env.fish` (git-crypt) is the stored source; magpie holds a runtime copy seeded when a provider is created (rotation is manual until key reconciliation lands) | pi's default now runs through local magpie with a placeholder loopback key; pi's auth still keeps the direct OpenCode key for the curated direct escape hatch. Claude Code stays on direct Claude Pro. No gateway key is needed on loopback; a key for remote clients or cost caps comes from env or a `!command` getter, never a stowed literal |
+| Model selection | pi template (`base/pi/.pi/agent/settings.desired.json`) owns default provider (`magpie`), role roster, curated groups and thinking defaults; `base/magpie/desired.json` owns the five semantic route groups `group/<model>` (pi's and Paseo's defaults and manual picks), membership order (Personal then Work) and routing (`rotate`) | magpie serves the requested id: the deepseek default is `group/deepseek-v4.1-flash` (sessions alternate across OpenCode Personal and Work), and every group fails over to the other subscription on a 429/403; Paseo may pick role/effort at launch (its profile `thinkingOptionId` equals pi's `defaultThinkingLevel`, check.sh-pinned) and override model and thinking level per session from the app or the phone (`update_agent` settings), which is why the profile carries no `model` field. Paseo's model list is pi's trimmed runtime catalogue (`extensions/model-list-trim.ts`), not `enabledModels` |
+| Credentials and keys | `secrets/env.fish` (git-crypt) is the stored source; magpie holds a runtime copy seeded when a provider is created (rotation is manual until key reconciliation lands) | pi's default now runs through local magpie with a placeholder loopback key; pi holds no direct OpenCode Go credential (logged out, no direct provider in `models.json`), so magpie is the only Go route until a real quota/value change makes one necessary. Claude Code stays on direct Claude Pro; the claude-bridge pick is the manual route that does not need magpie. No gateway key is needed on loopback; a key for remote clients or cost caps comes from env or a `!command` getter, never a stowed literal |
 | Skills | repo pins + `~/.agents/skills` | magpie's library stays off; Paseo ships only its own app skills |
 | MCP definitions | `magpie-apply` from `base/magpie/desired.json`'s `mcp` block owns the global personal entries in pi (`~/.pi/agent/mcp.json`) and Claude Code (`~/.claude.json`); magpie's library owns only clients dotfiles does not manage (Claude Desktop, Claude-3p, Cline CLI, Copilot CLI) and ticks no agent dotfiles owns | Paseo owns its orchestration MCP (session-injected); project servers stay in the project's own files (`.mcp.json`, `.pi/mcp.json`), rendered by workbench; the MCP router is off by decision (§MCP rule) |
 | Tool calls | the running harness: pi session tools, Claude Code native tools | magpie never denies a tool call; one writer per MCP config file |
@@ -80,8 +80,8 @@ daemon is up.
 
 **magpie down.** Capability MCP through its router is unavailable; project MCP still
 works because it is local. pi's default provider is `magpie`, so new pi sessions
-fail loudly until a human switches to the direct `opencode-go/deepseek-v4.1-flash`
-picker entry or uses the terminal-only `creds` escape hatch. Paseo-launched agents
+fail loudly until a human switches to a `claude-bridge/*` pick, which drives
+Claude Code directly. Paseo-launched agents
 use the default and have no automatic fallback when a provider request fails.
 
 **A Paseo agent in a `~/.paseo/worktrees` worktree.** The launcher scopes credentials to the
@@ -96,9 +96,9 @@ rotate group whose first member answered 429 (`rate limited`), 429
 (`GoUsageLimitError: Monthly usage limit reached`) or 403 (`An active OpenCode Go
 subscription is required to use Go models`) fell over to the next member and
 returned its answer; the next request skipped the resting member and went straight
-to the healthy one. The `spread-deepseek-v4.1-flash` default therefore fails over
-like the `spill` order groups. When both subscriptions are out, every request fails
-until a human switches to the direct escape hatch.
+to the healthy one. Every `group/<model>` default therefore fails over the same
+way. When both subscriptions are out, every request fails until a human switches
+to a `claude-bridge/*` pick.
 
 **Guard or extension missing.** A missing pi extension means that layer is absent for
 the session: `check.sh` fails the pin red, and the fix is reinstall plus a new session.

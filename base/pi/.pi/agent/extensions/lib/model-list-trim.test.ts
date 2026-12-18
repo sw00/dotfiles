@@ -33,13 +33,9 @@ function harness(opts: { throws?: string; bridge?: boolean } = {}) {
 
 const ids = (r: Reg) => (r.config.models ?? []).map((m) => m.id);
 
-test("opencode-go is trimmed at load to the two roster rows with the clamp", () => {
+test("opencode-go is not registered (pi holds no direct opencode-go credential)", () => {
   const { regs } = harness();
-  const r = regs.find((x) => x.provider === "opencode-go")!;
-  assert.deepEqual(ids(r), ["deepseek-v4.1-flash", "gpt-5.6-luna"]);
-  const ds = r.config.models!.find((m) => m.id === "deepseek-v4.1-flash")!;
-  assert.equal(ds.contextWindow, 420000);
-  assert.equal(ds.maxTokens, 32768);
+  assert.equal(regs.some((x) => x.provider === "opencode-go"), false);
 });
 
 test("claude-bridge is trimmed at session_start with the bridge identity and zero cost", () => {
@@ -58,29 +54,23 @@ test("claude-bridge stays untouched when its provider is absent at session_start
   assert.equal(regs.some((x) => x.provider === "claude-bridge"), false);
 });
 
-test("a failing registration fails open (no throw, the other provider still trims)", () => {
-  const { regs } = harness({ throws: "opencode-go" });
+test("a failing registration fails open (no throw, opencode-go stays unregistered)", () => {
+  const { regs } = harness({ throws: "claude-bridge" });
+  assert.equal(regs.some((x) => x.provider === "claude-bridge"), false);
   assert.equal(regs.some((x) => x.provider === "opencode-go"), false);
-  assert.equal(regs.some((x) => x.provider === "claude-bridge"), true);
 });
 
 test("the trimmed rows stay in sync with models.json, enabledModels and the roster", () => {
   const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
   const models = read("../../models.json");
   const settings = read("../../settings.desired.json");
-  const over = models.providers["opencode-go"].modelOverrides["deepseek-v4.1-flash"];
-  const { regs } = harness();
-  const ds = regs.find((x) => x.provider === "opencode-go")!.config.models!.find((m) => m.id === "deepseek-v4.1-flash")!;
-  assert.equal(ds.contextWindow, over.contextWindow);
-  assert.equal(ds.maxTokens, over.maxTokens);
+  assert.equal("opencode-go" in models.providers, false, "models.json still declares opencode-go");
   const cycle = (settings.enabledModels as string[]).filter((m) => m.startsWith("opencode-go/"));
-  assert.deepEqual(cycle, ["opencode-go/deepseek-v4.1-flash"]);
+  assert.deepEqual(cycle, []);
   const readme = readFileSync(new URL("../../../../README.md", import.meta.url), "utf8");
-  const kept = [
-    ...regs.find((x) => x.provider === "opencode-go")!.config.models!.map((m) => m.id),
-    ...regs.find((x) => x.provider === "claude-bridge")!.config.models!.map((m) => m.id),
-  ];
-  for (const id of kept) {
-    assert.ok(readme.includes("`" + id + "`") || readme.includes("/" + id + "`"), "README lacks " + id);
+  assert.equal(readme.includes("opencode-go/"), false, "README still names an opencode-go/ id");
+  const { regs } = harness();
+  for (const id of ids(regs.find((x) => x.provider === "claude-bridge")!)) {
+    assert.ok(readme.includes("/" + id + "`"), "README lacks " + id);
   }
 });

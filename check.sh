@@ -2170,8 +2170,8 @@ if training.lower().startswith('no'):
 # every 5 minutes, so pi and the claude CLI rotated the same refresh token.
 # Route B: the bridge inherits Claude Code's own auth and stays INSTALLED for
 # deliberate `--model claude-bridge/...` escalation, but the curated picker is
-# the five magpie spillover groups, their rotate spread siblings, plus one direct
-# opencode-go escape hatch. pi's
+# the five semantic rotate groups. pi holds
+# no direct opencode-go credential and declares no such provider. pi's
 # native `/login` route is third-party-repriced and keeps no credential
 # (docs/GOTCHAS.md), so an `anthropic/*` pin here would 400 or bill extra usage.
 check_not "pi settings: pi-claude-auth package removed (migrated to claude-bridge)" \
@@ -2180,13 +2180,13 @@ check_not "pi settings: pi-claude-auth package removed (migrated to claude-bridg
 check_has "pi settings: claude-bridge declared as a package" \
     'npm:pi-claude-bridge' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
-check "pi settings: curated picker is the template's groups plus one direct escape" \
+check "pi settings: curated picker is exactly the template's groups" \
     python3 -c '
 import json, sys
 s = json.load(open(sys.argv[1]))
 tpl = json.load(open(sys.argv[2]))
 gids = {"magpie/group/" + g["id"] for g in tpl.get("groups", [])}
-want = gids | {"opencode-go/deepseek-v4.1-flash"}
+want = gids
 enabled = s.get("enabledModels", [])
 if len(enabled) != len(set(enabled)):
     sys.exit("duplicate entries in enabledModels: %r" % (enabled,))
@@ -2195,12 +2195,12 @@ if set(enabled) != want:
              % (sorted(want - set(enabled)), sorted(set(enabled) - want)))
 ' "$DOTFILES/base/pi/.pi/agent/settings.desired.json" \
   "$DOTFILES/base/magpie/desired.json"
-check "pi settings: default provider is magpie and default model is the deepseek spread group" \
+check "pi settings: default provider is magpie and default model is the deepseek rotate group" \
     python3 -c '
 import json, sys
 s = json.load(open(sys.argv[1]))
-if s.get("defaultProvider") != "magpie" or s.get("defaultModel") != "group/spread-deepseek-v4.1-flash":
-    sys.exit("default is %r/%r, want magpie/group/spread-deepseek-v4.1-flash"
+if s.get("defaultProvider") != "magpie" or s.get("defaultModel") != "group/deepseek-v4.1-flash":
+    sys.exit("default is %r/%r, want magpie/group/deepseek-v4.1-flash"
              % (s.get("defaultProvider"), s.get("defaultModel")))
 ' "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
 
@@ -2290,8 +2290,8 @@ if missing:
     sys.exit(1)
 \""
 # The other direction the comment above promises: every curated magpie/group row in
-# the roster table must still name an enabled model. Manual rows (the opencode-go
-# escape hatch, claude-bridge) sit outside the picker and are exempt.
+# the roster table must still name an enabled model. Manual rows (claude-bridge)
+# sit outside the picker and are exempt.
 check "pi: every magpie/group row in the README roster is an enabled model" \
     python3 -c '
 import json, re, sys
@@ -2347,8 +2347,8 @@ check "pi: loadout-guard hides read and bash declarations" \
 # Paseo's model list is pi's RPC catalogue, trimmed by this extension; without it the
 # list is every model of every provider (docs/GOTCHAS.md).
 _trim_ts="$DOTFILES/base/pi/.pi/agent/extensions/model-list-trim.ts"
-check "pi: model-list-trim trims opencode-go at load and claude-bridge on session_start" \
-    bash -c 'test -f "$1" && grep -q "register(\"opencode-go\"" "$1" && grep -q "session_start" "$1"' _ "$_trim_ts"
+check "pi: model-list-trim trims only claude-bridge (opencode-go left pi)" \
+    bash -c 'test -f "$1" && ! grep -q "register(\"opencode-go\"" "$1" && grep -q "register(\"claude-bridge\"" "$1" && grep -q "session_start" "$1"' _ "$_trim_ts"
 check_not "pi: README no longer documents hypa replace mode" \
     'in \*\*replace mode\*\*' "$DOTFILES/base/pi/README.md"
 
@@ -2364,7 +2364,7 @@ check_not "pi: README no longer documents hypa replace mode" \
 if command -v pig >/dev/null 2>&1; then
     _sk_dir=$(mktemp -d)
     PIG_USE_PI_DIRS=1 pig -p --session-dir "$_sk_dir" \
-        --model opencode-go/__skills_probe__ x >/dev/null 2>&1 || true
+        --model magpie/group/__skills_probe__ x >/dev/null 2>&1 || true
     _sk_out=$(python3 -c '
 import glob, json, os, sys
 files = sorted(glob.glob(os.path.join(sys.argv[1], "*.jsonl")), key=os.path.getmtime)
@@ -3142,15 +3142,12 @@ else
     _skip "magpie: the library targets no agent dotfiles owns (pi, claude)" \
         "no live magpie library on this host (CI)"
 fi
-check "magpie: template groups are five personal-first order spillovers plus five rotate spread siblings" \
+check "magpie: template groups are the five semantic rotate groups" \
     python3 -c '
 import json, re, sys
 tpl = json.load(open(sys.argv[1]))
 gs = tpl.get("groups")
-spill = {"spill-deepseek-v4.1-flash", "spill-glm-5.3", "spill-glm-5.3-flash",
-         "spill-hy4", "spill-hy4-flash"}
-spread = {"spread-" + s[len("spill-"):] for s in spill}
-want = spill | spread
+want = {"deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "hy4", "hy4-flash"}
 
 def slug(name):
     s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
@@ -3175,9 +3172,8 @@ for g in gs:
     if g["id"] != slug(g["name"]):
         sys.exit("group id %r is not the slug of its name %r (magpie derives the id on add)"
                  % (g["id"], g["name"]))
-    expected = "rotate" if g["id"] in spread else "order"
-    if g["routing"] != expected:
-        sys.exit("group %s routing is %r (want %s)" % (g["id"], g["routing"], expected))
+    if g["routing"] != "rotate":
+        sys.exit("group %s routing is %r (want rotate)" % (g["id"], g["routing"]))
     ms = g.get("models")
     if not (isinstance(ms, list) and len(ms) == 2
             and all(isinstance(m, str) for m in ms)):
@@ -3203,15 +3199,9 @@ if len(ids) != len(set(ids)):
 if set(ids) != want:
     sys.exit("declared groups differ from the declared group set: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
-byid = {g["id"]: g for g in gs}
-for sid in sorted(spread):
-    twin = "spill-" + sid[len("spread-"):]
-    if byid.get(sid, {}).get("models") != byid.get(twin, {}).get("models"):
-        sys.exit("spread group members differ from their spill twin: %s vs %s" % (sid, twin))
 ' "$_MAGPIE_TEMPLATE"
-# The baseline direct provider: no auto/* routing-group ids in models.json, the
-# direct opencode-go block keeps the PiG 0.9.0 hy4-flash guard row, and only the
-# deepseek escape override survives.
+# The baseline: no auto/* routing-group ids and no direct opencode-go provider in
+# models.json — pi logged out of it (2026-12), so magpie is the only Go route.
 _MAGPIE_MODELS="$DOTFILES/base/pi/.pi/agent/models.json"
 check "pi models: models.json parses and carries no auto/* model id anywhere" \
     python3 -c '
@@ -3231,17 +3221,13 @@ walk(d)
 if bad:
     sys.exit("auto/* model ids survive: %r" % (sorted(set(bad)),))
 ' "$_MAGPIE_MODELS"
-check "pi models: direct opencode-go block keeps the hy4-flash row and deepseek-only override" \
+check "pi models: the direct opencode-go provider is gone (pi holds no Go credential)" \
     python3 -c '
 import json, sys
-p = (json.load(open(sys.argv[1])).get("providers") or {}).get("opencode-go") or {}
-if [m.get("id") for m in p.get("models") or []] != ["hy4-flash"]:
-    sys.exit("opencode-go lost the hy4-flash guard row (PiG 0.9.0 / pi 1.7.0 needs it): %r"
-             % (p.get("models"),))
-want = {"deepseek-v4.1-flash": {"contextWindow": 420000, "maxTokens": 32768}}
-if p.get("modelOverrides") != want:
-    sys.exit("opencode-go modelOverrides drifted from deepseek-only: %r"
-             % (p.get("modelOverrides"),))
+p = json.load(open(sys.argv[1])).get("providers") or {}
+if "opencode-go" in p:
+    sys.exit("models.json still declares the direct opencode-go provider: %r"
+             % (sorted(p),))
 ' "$_MAGPIE_MODELS"
 check "pi models: magpie provider targets loopback and exposes exactly the template's groups" \
     python3 -c '
@@ -3261,36 +3247,38 @@ if len(ids) != len(set(ids)) or set(ids) != want:
     sys.exit("magpie models differ from template groups: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
-# The clamps are policy, but some of them are written more than once in models.json:
-# the deepseek clamp in the spill row, the spread row and the direct opencode-go
-# override, the hy4-flash cost in the group and the direct row, and every spread row
-# copied from its spill twin. The deepseek-v4/v4.1 split survived because nothing
-# compared the copies.
-check "pi models: the deepseek clamp, the spread copies, and the hy4-flash cost, agree" \
+# The clamps are policy (the gateway catalog serves 1M for all three), so pin the
+# numbers rather than trusting a single copy to keep them honest.
+check "pi models: the three curated clamps hold" \
     python3 -c '
 import json, sys
 provs = json.load(open(sys.argv[1])).get("providers") or {}
 groups = {m.get("id"): m for m in (provs.get("magpie") or {}).get("models") or []}
-direct = provs.get("opencode-go") or {}
-over = (direct.get("modelOverrides") or {}).get("deepseek-v4.1-flash") or {}
-g = groups.get("group/spill-deepseek-v4.1-flash") or {}
-for k in ("contextWindow", "maxTokens"):
-    if g.get(k) != over.get(k):
-        sys.exit("deepseek %s split: group=%r override=%r" % (k, g.get(k), over.get(k)))
-dm = {m.get("id"): m for m in direct.get("models") or []}
-h, d = groups.get("group/spill-hy4-flash") or {}, dm.get("hy4-flash") or {}
-if h.get("cost") != d.get("cost"):
-    sys.exit("hy4-flash cost split: group=%r direct=%r" % (h.get("cost"), d.get("cost")))
-for base in ("deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "hy4", "hy4-flash"):
-    s = groups.get("group/spread-" + base) or {}
-    t = groups.get("group/spill-" + base) or {}
-    for k in ("contextWindow", "maxTokens", "cost", "thinkingLevelMap", "input", "reasoning"):
-        if s.get(k) != t.get(k):
-            sys.exit("spread/spill %s %s split: spread=%r spill=%r"
-                     % (base, k, s.get(k), t.get(k)))
+want = {"deepseek-v4.1-flash": (420000, 32768),
+        "glm-5.3": (400000, 32768),
+        "glm-5.3-flash": (500000, 131072)}
+for base, (ctx, out) in sorted(want.items()):
+    g = groups.get("group/" + base) or {}
+    if (g.get("contextWindow"), g.get("maxTokens")) != (ctx, out):
+        sys.exit("%s clamp drifted: %r/%r (want %d/%d)"
+                 % (base, g.get("contextWindow"), g.get("maxTokens"), ctx, out))
 ' "$_MAGPIE_MODELS"
-check "pi: every agent model pin uses a spread group" \
-    bash -c '! grep -hE "^model: " "$1"/agents/*.md | grep -v "magpie/group/spread-"' _ "$DOTFILES/base/pi/.pi/agent"
+check "pi: every agent model pin uses a rotate group" \
+    python3 -c '
+import glob, json, sys
+tpl = json.load(open(sys.argv[1]))
+rotate = {"magpie/group/" + g["id"] for g in tpl.get("groups", []) if g.get("routing") == "rotate"}
+bad = []
+for f in sorted(glob.glob(sys.argv[2] + "/agents/*.md")):
+    for line in open(f):
+        if line.startswith("model: "):
+            m = line[len("model: "):].strip()
+            if m not in rotate:
+                bad.append(f.rsplit("/", 1)[-1] + " -> " + m)
+            break
+if bad:
+    sys.exit("agent pins not on a rotate group: %s" % ", ".join(bad))
+' "$_MAGPIE_TEMPLATE" "$DOTFILES/base/pi/.pi/agent"
 check "pi: every agent model pin names a declared magpie group" \
     python3 -c '
 import glob, json, sys

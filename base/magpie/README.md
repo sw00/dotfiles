@@ -1,8 +1,8 @@
 # magpie gateway config
 
 Tracked intent for the magpie gateway: which providers exist, which models they
-expose, their route groups (the personal-first OpenCode spillover order plus its
-rotate spread siblings), the
+expose, their route groups (one `group/<model>` per model, rotating across the two
+OpenCode subscriptions), the
 settings that govern updates and redaction, the two governance switches
 (accounts discovery, sessions read), and the `magpie-artifacts` MCP entries in pi
 and Claude Code. `magpie-apply` (in `base/fish`) reads `desired.json` and drives
@@ -75,17 +75,15 @@ All four fields are required:
 | `models` | non-empty ordered list of provider/model (or `group/<id>`) member refs; order is the routing priority for `routing=order` |
 | `routing` | magpie routing mode (`order` = first member until it cannot answer, then the next; `rotate` = each message to the next member's account, its tool calls with it) |
 
-The five `spill-*` groups are the personal-first OpenCode spillover policy: each lists
-`opencode-go-personal/...` (Personal) before `opencode-go-work/...` (Work) and routes with
-`order`, so pi's requested model stays the same while magpie moves capacity from
-Personal to Work when Personal runs out.
-
-Each spill group has a `spread-*` sibling listing the same two members with
-`routing: rotate`, so concurrent sessions take turns on Personal and Work for
-aggregate throughput. The spread groups are pi's defaults (and Paseo's, since its
-profiles carry no model): the default chat model, worker/driver, oracle, navigator,
-reviewer and web-search summaries each pin their spread ids; the five spill groups
-stay `order` as the manual failover picks.
+The five route groups are named for the model (`group/<model>`, e.g.
+`group/deepseek-v4.1-flash`) and each lists the same model on both OpenCode
+subscriptions — `opencode-go-personal/...` (Personal) before
+`opencode-go-work/...` (Work) — with `routing: rotate`: concurrent sessions take
+turns on Personal and Work for aggregate throughput, a session keeps the account
+that answered while its cache is warm, and a 429/403 fails over to the other
+subscription. They are pi's defaults (and Paseo's, since its profiles carry no
+model): the default chat model, worker/driver, oracle, navigator, reviewer and
+web-search summaries each pin the semantic id for their model.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.

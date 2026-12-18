@@ -29,53 +29,8 @@
   ],
   "groups": [
     {
-      "id": "spill-deepseek-v4.1-flash",
-      "name": "Spill DeepSeek V4.1 Flash",
-      "models": [
-        "opencode-go-personal/deepseek-v4.1-flash",
-        "opencode-go-work/deepseek-v4.1-flash"
-      ],
-      "routing": "order"
-    },
-    {
-      "id": "spill-glm-5.3",
-      "name": "Spill GLM-5.3",
-      "models": [
-        "opencode-go-personal/glm-5.3",
-        "opencode-go-work/glm-5.3"
-      ],
-      "routing": "order"
-    },
-    {
-      "id": "spill-glm-5.3-flash",
-      "name": "Spill GLM-5.3-Flash",
-      "models": [
-        "opencode-go-personal/glm-5.3-flash",
-        "opencode-go-work/glm-5.3-flash"
-      ],
-      "routing": "order"
-    },
-    {
-      "id": "spill-hy4",
-      "name": "Spill Hy4",
-      "models": [
-        "opencode-go-personal/hy4",
-        "opencode-go-work/hy4"
-      ],
-      "routing": "order"
-    },
-    {
-      "id": "spill-hy4-flash",
-      "name": "Spill Hy4 Flash",
-      "models": [
-        "opencode-go-personal/hy4-flash",
-        "opencode-go-work/hy4-flash"
-      ],
-      "routing": "order"
-    },
-    {
-      "id": "spread-deepseek-v4.1-flash",
-      "name": "Spread DeepSeek V4.1 Flash",
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
       "models": [
         "opencode-go-personal/deepseek-v4.1-flash",
         "opencode-go-work/deepseek-v4.1-flash"
@@ -83,8 +38,8 @@
       "routing": "rotate"
     },
     {
-      "id": "spread-glm-5.3",
-      "name": "Spread GLM-5.3",
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
       "models": [
         "opencode-go-personal/glm-5.3",
         "opencode-go-work/glm-5.3"
@@ -92,8 +47,8 @@
       "routing": "rotate"
     },
     {
-      "id": "spread-glm-5.3-flash",
-      "name": "Spread GLM-5.3-Flash",
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3-Flash",
       "models": [
         "opencode-go-personal/glm-5.3-flash",
         "opencode-go-work/glm-5.3-flash"
@@ -101,8 +56,8 @@
       "routing": "rotate"
     },
     {
-      "id": "spread-hy4",
-      "name": "Spread Hy4",
+      "id": "hy4",
+      "name": "Hy4",
       "models": [
         "opencode-go-personal/hy4",
         "opencode-go-work/hy4"
@@ -110,8 +65,8 @@
       "routing": "rotate"
     },
     {
-      "id": "spread-hy4-flash",
-      "name": "Spread Hy4 Flash",
+      "id": "hy4-flash",
+      "name": "Hy4 Flash",
       "models": [
         "opencode-go-personal/hy4-flash",
         "opencode-go-work/hy4-flash"

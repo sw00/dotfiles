@@ -1,24 +1,18 @@
 {
   "defaultProvider": "magpie",
-  "defaultModel": "group/spread-deepseek-v4.1-flash",
+  "defaultModel": "group/deepseek-v4.1-flash",
   "hideThinkingBlock": true,
   "defaultThinkingLevel": "high",
   "enabledModels": [
-    "magpie/group/spill-deepseek-v4.1-flash",
-    "magpie/group/spill-glm-5.3-flash",
-    "magpie/group/spill-hy4-flash",
-    "magpie/group/spill-glm-5.3",
-    "magpie/group/spill-hy4",
-    "magpie/group/spread-deepseek-v4.1-flash",
-    "magpie/group/spread-glm-5.3",
-    "magpie/group/spread-glm-5.3-flash",
-    "magpie/group/spread-hy4",
-    "magpie/group/spread-hy4-flash",
-    "opencode-go/deepseek-v4.1-flash"
+    "magpie/group/deepseek-v4.1-flash",
+    "magpie/group/glm-5.3",
+    "magpie/group/glm-5.3-flash",
+    "magpie/group/hy4",
+    "magpie/group/hy4-flash"
   ],
   "compaction": {
     "modelOverrides": {
-      "magpie/group/spread-glm-5.3": { "reserveTokens": 250000 }
+      "magpie/group/glm-5.3": { "reserveTokens": 250000 }
     }
   },
   "extensions": [

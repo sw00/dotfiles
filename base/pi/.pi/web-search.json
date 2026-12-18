@@ -12,7 +12,7 @@
   "braveApiKey": "!~/bin/web-search-key BRAVE_SEARCH_API_KEY",
   "exaApiKey": "!~/bin/web-search-key EXA_SEARCH_API_KEY",
   "workflow": "none",
-  "summaryModel": "magpie/group/spread-deepseek-v4.1-flash",
+  "summaryModel": "magpie/group/deepseek-v4.1-flash",
   "commands": {
     "curator": {
       "enabled": false

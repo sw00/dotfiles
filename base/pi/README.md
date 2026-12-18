@@ -186,35 +186,27 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 
 | Model | Role | Rationale |
 |------|-------|-----------|
-| `magpie/group/spill-deepseek-v4.1-flash` | Manual failover pick | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images. Personal-first spillover to Work when Personal runs out |
-| `magpie/group/spill-glm-5.3` | Manual failover pick | GLM family is preferred for reasoning escalation; low-volume oracle use justifies the fuller model. Personal-first spillover to Work when Personal runs out |
-| `magpie/group/spill-glm-5.3-flash` | Manual failover pick | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash; its context window is overridden to 500k in `models.json` on purpose — a scout that reads a handful of files has no use for the full 1M and a shorter transcript is less diluted by its own tool output |
-| `magpie/group/spill-hy4` | Manual failover pick | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle |
-| `magpie/group/spill-hy4-flash` | Manual failover pick | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh |
-| `magpie/group/spread-deepseek-v4.1-flash` | Daily driver / worker / pairing driver / web-search summaries (default) | The same two deepseek members as the spill group, routed `rotate`: concurrent sessions alternate Personal/Work for aggregate throughput; each session keeps the account that answered while its cache is warm (`stays=auto` default). The default model, the worker/driver pins and web-search summaries all name it |
-| `magpie/group/spread-glm-5.3` | Oracle | Rotate twin of the spill group: concurrent reasoning-class sessions alternate Personal/Work instead of queueing behind Personal |
-| `magpie/group/spread-glm-5.3-flash` | Pairing navigator | Rotate twin of the spill group; same 500k context clamp |
-| `magpie/group/spread-hy4` | Second reasoning rung | Rotate twin of the spill group |
-| `magpie/group/spread-hy4-flash` | Reviewer | Rotate twin of the spill group |
-| `opencode-go/deepseek-v4.1-flash` | Manual gateway escape hatch | The one direct Go model kept in the curated picker; it bypasses magpie for a session when the gateway is down |
-| `opencode-go/gpt-5.6-luna` | Manual multimodal | Not in the curated cycle (30-day retention, unused so far); pick it explicitly for image input |
-| `claude-bridge/claude-sonnet-5-5` | Manual premium control | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
+| `magpie/group/deepseek-v4.1-flash` | Daily driver / worker / pairing driver / web-search summaries (default) | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images. Two members (Personal then Work) routed `rotate`: concurrent sessions alternate accounts for aggregate throughput, a session keeps the account that answered while its cache is warm (`stays=auto` default), and a 429/403 fails over to the other subscription. The default model, the worker/driver pins and web-search summaries all name it |
+| `magpie/group/glm-5.3` | Oracle | GLM family is preferred for reasoning escalation; low-volume oracle use justifies the fuller model. Two GLM-5.3 members routed `rotate`: concurrent reasoning-class sessions alternate Personal/Work instead of queueing behind Personal |
+| `magpie/group/glm-5.3-flash` | Pairing navigator / alternative worker | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash; its context window is overridden to 500k in `models.json` on purpose — a scout that reads a handful of files has no use for the full 1M and a shorter transcript is less diluted by its own tool output. Two GLM-5.3-Flash members routed `rotate` |
+| `magpie/group/hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle. Two Hy4 members routed `rotate` |
+| `magpie/group/hy4-flash` | Reviewer / scout / summarizer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh. Two Hy4 flash members routed `rotate` |
+| `claude-bridge/claude-sonnet-5-5` | Manual premium control — alternative/peer to the Oracle | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
 | `claude-bridge/claude-opus-5-5` | Exceptional manual escalation | Highest-quality premium control; Ctrl+P only |
 
 Experimental `*-exp` models are excluded from the normal roster. Web
 summaries, when requested, use the daily-driver model. The obsolete OpenRouter
-provider registration is gone; the direct Go escape hatch above is the only
-direct vendor entry in the curated picker.
+provider registration is gone, and pi holds no direct OpenCode Go credential:
+magpie (placeholder loopback key) is the only Go route, and a `claude-bridge/*`
+pick is the manual alternative when the gateway is down.
 
 `models.json` deliberately clamps three groups below the gateway's own catalog
-(which serves 1M context for all three): `spill-deepseek-v4.1-flash` 420k
-context and 32k output, `spill-glm-5.3` 400k and 32k, `spill-glm-5.3-flash` 500k
-and 128k; every spread row copies its spill twin's clamp. Costs and reasoning
+(which serves 1M context for all three): `deepseek-v4.1-flash` 420k
+context and 32k output, `glm-5.3` 400k and 32k, `glm-5.3-flash` 500k
+and 128k. Costs and reasoning
 levels mirror magpie's `/v1/models` catalog verbatim, so a price change upstream
-is a `models.json` edit, not runtime discovery. `check.sh` pins the duplicate
-clamps (the deepseek clamp in the spill row, the spread row and the direct
-`opencode-go` override, hy4-flash cost, and every spread row against its spill
-twin) so the copies cannot split.
+is a `models.json` edit, not runtime discovery. `check.sh` pins the three
+clamps.
 
 ## Claude Code bridge
 
@@ -474,11 +466,11 @@ prevent regressions.
     ├── settings.desired.json    tracked INTENT: provider, default model, cycle set
     │                           (pi never reads this file; the live one is
     │                            ~/.pi/agent/settings.json, host-local/untracked)
-    ├── models.json              magpie groups + direct opencode-go escape override
+    ├── models.json              the five magpie groups with their curves and clamps
     ├── claude-bridge.json       Claude Code bridge provider + AskClaude config
     ├── AGENTS.md                global rules (web search hygiene)
     ├── APPEND_SYSTEM.md         escalation ladder (always-on; keep lean)
-    ├── agents/                  oracle, worker, reviewer, navigator, driver
+    ├── agents/                  oracle, worker, worker-alt, reviewer, navigator, driver
     ├── prompts/                 /second-opinion  (user-typed only; never model-invoked)
     └── extensions/
         ├── subagent/            delegation tool (loads pi's shipped example)
@@ -524,22 +516,20 @@ transport, a mute switch and a base64 seam to keep correct.
 ## Model selection
 
 Model selection is pi's. The picker offers `enabledModels` (pi-native —
-`settings.md`), and the curated set is the five magpie spillover groups, their
-five rotate spread siblings, plus the direct `opencode-go/deepseek-v4.1-flash`
-escape hatch. `check.sh` asserts that:
+`settings.md`), and the curated set is the five magpie groups, one per model,
+each routing `rotate` across Personal and Work. `check.sh` asserts that:
 the group policy lives in `base/magpie/desired.json`, so both Go subscriptions
-are used (the default rotate spread group alternates sessions across Personal
-and Work; the spill groups fail over in order) without converting Go usage into
+are used (each group alternates sessions across Personal and Work and fails over
+to the other subscription on a 429/403) without converting Go usage into
 metered pay-as-you-go spend or changing the requested model id.
 
 Paseo reads pi's catalogue over RPC (`get_available_models`), which ignores
 `enabledModels` — it returns every model of every registered provider. The
 `extensions/model-list-trim.ts` extension trims that catalogue to the roster's
-intentional rows: the 10 magpie groups (as `models.json` already declares them),
-`opencode-go` to the direct escape hatch plus the `gpt-5.6-luna` multimodal pick,
-and `claude-bridge` to the two documented manual picks — 14 rows instead of 55.
-The trim replaces a provider's list wholesale; the deepseek clamp survives
-through `models.json`'s `modelOverrides`. `pi --list-models` outside a session
+intentional rows: the 5 magpie groups (as `models.json` already declares them)
+and `claude-bridge` to the two documented manual picks — 7 rows instead of 55.
+pi holds no direct `opencode-go` credential, so that provider registers nothing.
+The trim replaces a provider's list wholesale. `pi --list-models` outside a session
 still shows the untrimmed claude-bridge rows because the bridge loads after
 extensions and the trim of it runs on `session_start`.
 
@@ -549,10 +539,9 @@ two automatic fallback paths (status-driven and text-driven). It was deleted in
 rediscovered as a bug:
 
 - A lapsed OpenCode Go subscription no longer hops to the `opencode` twin;
-  magpie's routing groups now handle it (the deepseek default rotates across
-  Personal and Work; the spill groups fail over Personal to Work in order) before
-  a 429/403 reaches pi. If both subscriptions are out, every request fails until
-  a human acts.
+  magpie's routing groups now handle it (every group rotates across Personal and
+  Work and fails over to the other subscription) before a 429/403 reaches pi. If
+  both subscriptions are out, every request fails until a human acts.
 - Nothing re-probes the primary on `session_start`, so nothing undoes a model a
   session pinned. The chat model is a manual pick (Ctrl+P), not a mode that
   re-pins itself on resume.

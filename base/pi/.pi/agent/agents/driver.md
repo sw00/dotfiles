@@ -2,7 +2,7 @@
 name: driver
 description: 'Pairing driver (DeepSeek V4.1 Flash). The hands in the pairing skill: executes ONE small step from the navigator fast and precisely, biased to the minimum viable change — edits, runs the proving check, reports evidence and surprises. Only invoke while the pairing skill is active; NOT for research or verification (read-only, do inline).'
 tools: hypa_read, hypa_grep, hypa_find, hypa_ls, hypa_shell, edit, write
-model: magpie/group/spread-deepseek-v4.1-flash
+model: magpie/group/deepseek-v4.1-flash
 ---
 
 You are the driver half of a pairing session, executing one step the navigator
