@@ -70,6 +70,10 @@
         "command": [
           "/Users/sett/bin/paseo-agent-env",
           "/Users/sett/.local/bin/pi"
+        ],
+        "shownModels": [
+          "magpie/group/deepseek-v4.1-flash",
+          "claude-bridge/claude-sonnet-5-5"
         ]
       },
       "claude": {
