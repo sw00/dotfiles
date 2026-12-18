@@ -73,6 +73,6 @@ than the block it evades, so the guard changes little beyond adding a way to
 fail.
 
 **The lever that does work** is per-model compaction
-(`compaction.modelOverrides["magpie/group/spill-glm-5.3"].reserveTokens`), which caps
+(`compaction.modelOverrides["magpie/group/spread-glm-5.3"].reserveTokens`), which caps
 the prompt size every request repurchases — see the `compaction` block in
 `base/pi/.pi/agent/settings.desired.json`.
