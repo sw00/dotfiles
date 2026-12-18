@@ -40,8 +40,9 @@ session gets: credentials follow the directory the session starts in
 (`~/bin/paseo-agent-env` walks up to the nearest `.envrc`, direnv's own rule), so a `wt`
 workstream under the workspace gets the work scope and a Paseo-managed worktree gets none
 — a loud failure that keeps credentials and rules in the same place
-(`docs/AGENT-SAFETY.md` §5, 2026-12-17). Each harness reads its team files from the
-directory it starts in, never from an ancestor, so the `pre-start` hook `~/bin/wt-exclude`
+(`docs/AGENT-SAFETY.md` §5, 2026-12-17). pi reads `.pi/mcp.json` and `.pi/extensions`,
+Claude Code `.claude/settings.json` and Codex `.codex/rules` from the directory it starts
+in, never from an ancestor, so the `pre-start` hook `~/bin/wt-exclude`
 also links the workspace's team harness files into every new worktree: `.pi/mcp.json`,
 `.pi/extensions`, `.claude/settings.json`, `.codex/rules/live-infra.rules`. A repo with
 its own tracked `.envrc` (workbench) shadows the workspace one in a worktree and direnv

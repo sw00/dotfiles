@@ -44,9 +44,10 @@ pinned off. See `docs/AGENT-SAFETY.md` §6.
   reads its project from its cwd needs `router <name> direct`.
 - **Paseo's orchestration MCP** belongs to Paseo: session-injected, no file, so it conflicts
   with nothing. **Project servers** stay local in the project's own config (the read-only
-  `metabase` and `linear` HTTP servers in workbench). Every harness reads its project MCP
-  from the directory it starts in, never from an ancestor — which is why workbench links
+  `metabase` and `linear` HTTP servers in workbench). pi reads its project MCP from the
+  directory it starts in, never from an ancestor — which is why workbench links
   `.pi/mcp.json` per repo and the `wt` pre-start hook links it into each worktree.
+  Claude Code, in contrast, does read an ancestor `.mcp.json`.
 - **One writer per MCP config file.** magpie never writes a file Paseo also writes, and the
   library ticks no agent dotfiles owns.
 - **Adhoc MCP connectors are accepted; standard workflows are not.** claude.ai account
