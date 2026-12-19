@@ -1045,11 +1045,12 @@ _prune_dangling_stow_links() {
             # with stderr discarded that silently matches nothing.
             [[ -L "$l" && ! -e "$l" ]] || continue
             t="$(readlink "$l")" || continue
-            # The link's own directory and the target's parent both still exist
-            # (only the final component is gone), so resolve the parent and test
-            # whether it lives inside the repo. readlink -f yields nothing for a
-            # dangling link on some platforms, so it cannot be used here.
-            dir="$(cd "$(dirname "$l")" 2>/dev/null && cd "$(dirname "$t")" 2>/dev/null && pwd)" || continue
+            # Resolve lexically: the target's parent directory may be gone too
+            # (a deleted directory, not just a file), so `cd` into it would fail
+            # before the comparison and strand the link. readlink -f is likewise
+            # unreliable for dangling links on macOS; normpath needs no target.
+            dir="$(cd "$(dirname "$l")" 2>/dev/null && pwd)" || continue
+            dir="$(python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$dir" "$t" 2>/dev/null)" || continue
             case "$dir" in
                 "$DOTFILES"/*)
                     warn "removing dangling stow link: ~/${l#"$HOME"/}  (→ $t)"
@@ -1264,10 +1265,11 @@ EOF
 
 _stow_preflight() {
     # Dry-run every stow operation against $HOME to surface conflicts before
-    # any real change is made.  Plain-file conflicts (e.g. fisher-managed files
-    # from a prior install) are *expected* and handled automatically by
-    # stow_dir; only truly unexpected conflicts (e.g. a directory that stow
-    # wants to fold) are treated as fatal here.
+    # any real change is made. Any conflict aborts here: _ensure_paseo_config has
+    # already moved a live paseo plain file aside, and the rest are reviewed and
+    # removed rather than silently replaced. Both stow wordings count — 2.3.1
+    # says "existing target is neither a link nor a directory", newer releases
+    # say "cannot stow ... over existing target".
     local conflicts=0
 
     _sim_stow() {
@@ -1283,9 +1285,8 @@ _stow_preflight() {
         [[ ${#pkgs[@]} -eq 0 ]] && return 0
         local out
         out=$(stow -n --no-folding -d "$parent" -t "$HOME" "${pkgs[@]}" 2>&1 || true)
-        # Plain-file conflicts are handled by stow_dir; only flag other errors.
         local fatal
-        fatal=$(echo "$out" | grep -E 'cannot stow|existing target is not a symlink' || true)
+        fatal=$(echo "$out" | grep -E 'cannot stow|existing target is (not a symlink|neither a link nor a directory)' || true)
         if [[ -n "$fatal" ]]; then
             echo "$fatal" >&2
             conflicts=$((conflicts + 1))

@@ -591,6 +591,30 @@ check "dangling stow links: a link counts when its target directory is gone (and
     _ "$_dl_tmp/home" "$_dl_tmp/repo"
 rm -rf "$_dl_tmp"
 
+# Bootstrap's own pruner had the same blind spot in the opposite direction: it
+# resolved the target's PARENT with `cd`, so a deleted directory left the link
+# behind instead of removing it. Extract the function (bootstrap runs main on
+# source) and run it on a throwaway tree.
+_PRUNE_FN=$(mktemp)
+_PRUNE_TMP=$(mktemp -d)
+awk '/^_prune_dangling_stow_links\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_PRUNE_FN"
+check_full "bootstrap: _prune_dangling_stow_links removes links whose target directory is gone" bash -c '
+    fn="$1"; tmp="$2"
+    log() { :; }; warn() { :; }
+    . "$fn"
+    HOME="$tmp/home"; DOTFILES="$tmp/repo"
+    export HOME DOTFILES
+    mkdir -p "$HOME/.config" "$DOTFILES/base"
+    ln -s "../../repo/base/gone-dir/x.fish" "$HOME/.config/stale-dir.fish"
+    ln -s "../../repo/base/gone-file.fish" "$HOME/.config/stale-file.fish"
+    ln -s "$tmp/outside/missing/keep.fish" "$HOME/.config/outside.fish"
+    _prune_dangling_stow_links
+    [ ! -L "$HOME/.config/stale-dir.fish" ] || exit 1
+    [ ! -L "$HOME/.config/stale-file.fish" ] || exit 2
+    [ -L "$HOME/.config/outside.fish" ] || exit 3
+' _ "$_PRUNE_FN" "$_PRUNE_TMP"
+rm -rf "$_PRUNE_FN" "$_PRUNE_TMP"
+
 # 5. FISH CONFIG
 # =============================================================================
 section "Fish config  [GREEN]"
@@ -2059,16 +2083,22 @@ check_not "pi: no firecrawl* fetch shim in web-search.json (Eyes shim, removed 2
     '[Ff]irecrawl' "$DOTFILES/base/pi/.pi/web-search.json"
 
 # The wrapper name and the mise pin move together, so assert the pairing on a host
-# that has the shim: `curl_chrome146` resolves to the mise shim (a brew copy would
-# mean two owners) and reports the pinned curl-impersonate version. CI installs no
-# mise, so a host without the shim skips rather than fails.
+# that has the wrapper: `curl_chrome146` resolves through mise (shim or activated
+# PATH; a brew copy would mean two owners) into the pinned curl-impersonate install.
+# Upstream's release binary prints `curl-impersonate/local` rather than the release
+# tag, so the version comes from mise's resolution, not from `--version`. CI installs
+# no mise, so a host without the wrapper skips rather than fails.
 if command -v curl_chrome146 >/dev/null 2>&1; then
     _CI_PIN=$(_table_block '[tools."github:lexiforest/curl-impersonate"]' \
         | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p')
-    check "pi: curl_chrome146 is the mise shim and matches the pinned curl-impersonate version" \
-        bash -c 'p=$(command -v curl_chrome146); [ -n "$1" ] && [[ $p == "$HOME/.local/share/mise/shims/"* ]] && curl_chrome146 --version 2>/dev/null | grep -q "curl-impersonate/$1"' _ "$_CI_PIN"
+    check "pi: curl_chrome146 is mise-owned and matches the pinned curl-impersonate version" \
+        bash -c 'p=$(command -v curl_chrome146); [ -n "$1" ] || exit 1
+                 r=$(mise -C "$HOME" which curl_chrome146 2>/dev/null) || exit 1
+                 [ -x "$r" ] && [[ $r == "$HOME/.local/share/mise/installs/github-lexiforest-curl-impersonate/$1/"* ]] || exit 1
+                 [[ $p == "$HOME/.local/share/mise/shims/"* || $p == "$r" ]] || exit 1
+                 curl_chrome146 --version 2>/dev/null | grep -q "IMPERSONATE"' _ "$_CI_PIN"
 else
-    _skip "pi: curl_chrome146 is the mise shim and matches the pinned curl-impersonate version" \
+    _skip "pi: curl_chrome146 is mise-owned and matches the pinned curl-impersonate version" \
         "curl_chrome146 not on PATH (mise install; pin is github:lexiforest/curl-impersonate)"
 fi
 
