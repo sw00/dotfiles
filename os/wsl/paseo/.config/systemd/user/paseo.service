@@ -1,0 +1,14 @@
+[Unit]
+Description=Paseo daemon (WSL)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/mise/shims/paseo daemon run --home %h/.paseo
+Restart=on-failure
+RestartSec=5
+Environment="PATH=%h/.local/share/mise/shims:%h/.local/bin:%h/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+[Install]
+WantedBy=default.target

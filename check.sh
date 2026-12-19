@@ -312,8 +312,8 @@ stow_begin
 # the same target file (gpg-agent.conf). gnupg is now stowed per-OS only.
 # base/bash removed: .profile is stock Ubuntu boilerplate; PATH additions
 # are handled by fish_add_path. Not stowing avoids conflicts on fresh machines.
-check_stow "base: git nvim ssh fish tmux alacritty mise pi sesh tokentelemetry claude worktrunk paseo nono" \
-    "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh claude worktrunk paseo nono
+check_stow "base: git nvim ssh fish pi tmux alacritty mise sesh tokentelemetry claude worktrunk nono skills paseo" \
+    "$DOTFILES/base" git nvim ssh fish pi tmux alacritty mise sesh tokentelemetry claude worktrunk nono skills paseo
 stow_end
 
 # Claude Code's defaults are the origin of the "🤖 Generated with [Claude Code]"
@@ -329,6 +329,8 @@ check_has "claude: cloud/Remote-Control session URL omitted" \
     '"sessionUrl": false' "$DOTFILES/base/claude/.claude/settings.json"
 check_has "bootstrap: base stow list includes claude" \
     'stow_dir.*DOTFILES/base.*claude' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: base stow list includes paseo (agent launcher + daemon CLI)" \
+    'stow_dir.*DOTFILES/base.*paseo' "$DOTFILES/bootstrap.sh"
 # A runtime notice flag is per-machine state, not config: the dotfile sets
 # provider.plan, which suppressed the first-run notice that bridge releases before
 # 0.13.0 wrote, and
@@ -373,12 +375,12 @@ stow_end
 
 # ── WSL stack: base → os/linux → os/wsl ───
 # os/wsl/windows/ holds content for the Windows side (pushed by up.sh, not stowed).
-# Stow packages are listed explicitly in bootstrap.sh (git, gnupg, alacritty).
+# Stow packages are listed explicitly in bootstrap.sh (git, gnupg, alacritty, paseo).
 section "Stow integrity — WSL stack  [GREEN]"
 
 stow_begin
-stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/wsl: git gnupg alacritty" "$DOTFILES/os/wsl" git gnupg alacritty
+stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk paseo
+check_stow "os/wsl: git gnupg alacritty paseo" "$DOTFILES/os/wsl" git gnupg alacritty paseo
 stow_end
 
 check "os/wsl/up.sh exists" \
@@ -399,8 +401,8 @@ check "os/wsl/windows/wsl.conf exists" \
 check_has "bootstrap: WSL calls os/wsl/up.sh" \
     'os/wsl/up.sh' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty)" \
-    'stow_dir.*os/wsl.*git gnupg alacritty' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty paseo)" \
+    'stow_dir.*os/wsl.*git gnupg alacritty paseo' "$DOTFILES/bootstrap.sh"
 # The update path on every machine is "run bootstrap": so it must RESTOW (a file
 # added to a package is otherwise never linked) and dry-run first (an existing target
 # is then reported instead of leaving a half-applied layer). Both were load-bearing
@@ -1255,6 +1257,17 @@ check_has "bootstrap: _ensure_wsl_gpg defined" \
 
 check_has "mise: shellcheck declared" \
     'shellcheck' "$MISE_CFG"
+
+# Paseo CLI: macOS gets it inside the self-updating desktop app; Linux/WSL needs
+# the npm CLI/daemon via mise, restricted to linux and floating on latest.
+check_has "mise: Paseo CLI declared as a linux-only npm tool table" \
+    '^\[tools\."npm:@getpaseo/cli"\]$' "$MISE_CFG"
+check_has "mise: Paseo CLI table floats on latest" \
+    '^version[[:space:]]*=[[:space:]]*"latest"$' <(_table_block '[tools."npm:@getpaseo/cli"]')
+check_has "mise: Paseo CLI table restricts install to linux" \
+    '^os[[:space:]]*=[[:space:]]*\["linux"\]$' <(_table_block '[tools."npm:@getpaseo/cli"]')
+check_not "bootstrap: does not npm-install Paseo globally (mise owns it)" \
+    'npm[[:space:]]+(install|i)[[:space:]].*(-g|--global).*(paseo|@getpaseo)' "$DOTFILES/bootstrap.sh"
 
 # ── Tools / desktop audit ───────────────────────────────────────────────────────────
 check_not "mise: work-specific tools not in global config" \
@@ -3238,6 +3251,183 @@ if set(ids) != want:
     sys.exit("declared groups differ from the declared group set: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_TEMPLATE"
+# Host overlays: bare host files under hosts/<host>/ (never a stow package), valid
+# JSON objects restricted to the five template keys. The base template pins above
+# stay untouched; every overlay is validated on its own and in the merged view.
+check "magpie: host overlays are bare host files and objects limited to the five template keys" \
+    python3 -c '
+import glob, json, os, sys
+repo = sys.argv[1]
+allowed = {"providers", "groups", "settings", "governance", "mcp"}
+files = sorted(glob.glob(os.path.join(repo, "hosts", "*", "magpie.desired.json")))
+if not files:
+    sys.exit("no hosts/*/magpie.desired.json overlay found")
+if os.path.join(repo, "hosts", "x13yg2", "magpie.desired.json") not in files:
+    sys.exit("hosts/x13yg2/magpie.desired.json is missing")
+for f in files:
+    rel = os.path.relpath(f, repo)
+    parts = rel.split(os.sep)
+    if len(parts) != 3 or parts[0] != "hosts" or parts[2] != "magpie.desired.json":
+        sys.exit("overlay is not a bare host file: " + rel)
+    if os.path.islink(f) or not os.path.isfile(f):
+        sys.exit("overlay is not a regular file: " + rel)
+    obj = json.load(open(f))
+    if not isinstance(obj, dict):
+        sys.exit(rel + " is not a JSON object")
+    if not obj:
+        sys.exit(rel + " declares no top-level key")
+    extra = sorted(set(obj) - allowed)
+    if extra:
+        sys.exit(rel + " has unsupported top-level keys: " + ", ".join(extra))
+for d in glob.glob(os.path.join(repo, "hosts", "*", "magpie")):
+    sys.exit("a hosts/<host>/magpie stow dir exists: " + os.path.relpath(d, repo))
+' "$DOTFILES"
+check "magpie: host overlay providers validate like base and their ids are a base subset (no keys/credentials)" \
+    python3 -c '
+import glob, json, os, re, sys
+repo = sys.argv[1]
+base = json.load(open(sys.argv[2]))
+base_ids = {p.get("id") for p in base.get("providers", []) if isinstance(p, dict)}
+def bail_cred(v, where):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            bail_cred(x, where + "." + str(k))
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            bail_cred(x, where + "[" + str(i) + "]")
+    elif isinstance(v, str) and ("oc_sk_" in v or v.startswith("sk-") or len(v) > 80):
+        sys.exit("credential-shaped value in host overlay at %s" % where)
+for f in sorted(glob.glob(os.path.join(repo, "hosts", "*", "magpie.desired.json"))):
+    rel = os.path.relpath(f, repo)
+    ov = json.load(open(f))
+    bail_cred(ov, rel)
+    if "providers" not in ov:
+        continue
+    ps = ov["providers"]
+    if not isinstance(ps, list):
+        sys.exit(rel + " providers is not a list")
+    seen = set()
+    for p in ps:
+        if not isinstance(p, dict):
+            sys.exit(rel + " has a provider entry that is not an object")
+        for field in ("id", "preset"):
+            if not isinstance(p.get(field), str) or not p[field]:
+                sys.exit(rel + " provider without string " + field)
+        if p["id"] in seen:
+            sys.exit(rel + " duplicate provider id " + p["id"])
+        seen.add(p["id"])
+        if p["id"] not in base_ids:
+            sys.exit(rel + " provider id " + p["id"] + " is not in the base template")
+        if "key" in p:
+            sys.exit(rel + " provider " + p["id"] + " declares a key field")
+        if "keyEnv" in p and not (isinstance(p["keyEnv"], str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", p["keyEnv"])):
+            sys.exit(rel + " provider " + p["id"] + " keyEnv is not an env var name")
+        if "name" in p and not isinstance(p["name"], str):
+            sys.exit(rel + " provider " + p["id"] + " name is not a string")
+        for field in ("models", "fallback"):
+            if field in p and not (isinstance(p[field], list) and all(isinstance(x, str) for x in p[field])):
+                sys.exit(rel + " provider " + p["id"] + " " + field + " is not a list of strings")
+        if "fallback" in p and not p["fallback"]:
+            sys.exit(rel + " provider " + p["id"] + " declares an empty fallback")
+        if "models" in p and not p["models"]:
+            sys.exit(rel + " provider " + p["id"] + " declares an empty models")
+' "$DOTFILES" "$_MAGPIE_TEMPLATE"
+check "magpie: merged host overlay view keeps base group ids, rotate routing, slug ids and resolvable members" \
+    python3 -c '
+import glob, json, os, re, sys
+repo = sys.argv[1]
+base = json.load(open(sys.argv[2]))
+base_gids = {g.get("id") for g in base.get("groups", []) if isinstance(g, dict)}
+def slug(name):
+    s = re.sub(r"[^a-z0-9.]+", "-", name.lower())
+    s = re.sub(r"\.{2,}", ".", s)
+    return s.strip("-")
+for f in sorted(glob.glob(os.path.join(repo, "hosts", "*", "magpie.desired.json"))):
+    rel = os.path.relpath(f, repo)
+    ov = json.load(open(f))
+    merged = dict(base)
+    merged.update(ov)
+    provs = merged.get("providers")
+    if not isinstance(provs, list):
+        sys.exit(rel + " merged providers is not a list")
+    exposed = {}
+    for p in provs:
+        if isinstance(p, dict) and isinstance(p.get("id"), str):
+            pm = p.get("models")
+            exposed[p["id"]] = set(x for x in pm if isinstance(x, str)) if isinstance(pm, list) else None
+    gs = merged.get("groups")
+    if not isinstance(gs, list):
+        sys.exit(rel + " merged groups is not a list")
+    ids = []
+    for g in gs:
+        if not isinstance(g, dict):
+            sys.exit(rel + " merged group is not an object")
+        for field in ("id", "name", "routing"):
+            if not isinstance(g.get(field), str) or not g[field]:
+                sys.exit(rel + " merged group missing " + field)
+        if g["id"] != slug(g["name"]):
+            sys.exit(rel + " group id %r is not the slug of %r" % (g["id"], g["name"]))
+        if g["routing"] != "rotate":
+            sys.exit(rel + " group %s routing is %r (want rotate)" % (g["id"], g["routing"]))
+        ms = g.get("models")
+        if not (isinstance(ms, list) and ms and all(isinstance(m, str) and m for m in ms)):
+            sys.exit(rel + " group %s needs a non-empty models list" % g["id"])
+        for m in ms:
+            if "/" not in m:
+                sys.exit(rel + " group %s member is not provider/model: %r" % (g["id"], m))
+            pid, mid = m.split("/", 1)
+            if pid not in exposed:
+                sys.exit(rel + " group %s member provider is not in merged providers: %r" % (g["id"], m))
+            em = exposed[pid]
+            if em is not None and mid not in em:
+                sys.exit(rel + " group %s member is not an exposed model of %s: %r" % (g["id"], pid, m))
+        ids.append(g["id"])
+    if len(ids) != len(set(ids)):
+        sys.exit(rel + " merged group ids duplicate: %r" % (ids,))
+    if set(ids) != base_gids:
+        sys.exit(rel + " merged group ids differ from base: missing=%r extra=%r" % (sorted(base_gids - set(ids)), sorted(set(ids) - base_gids)))
+' "$DOTFILES" "$_MAGPIE_TEMPLATE"
+check "magpie: hosts/x13yg2 overlay declares no opencode-go-work (Personal only, no team provider)" \
+    python3 -c '
+import json, sys
+p = sys.argv[1]
+t = json.load(open(p))
+def walk(v):
+    if isinstance(v, dict):
+        for x in v.values():
+            walk(x)
+    elif isinstance(v, list):
+        for x in v:
+            walk(x)
+    elif isinstance(v, str) and (v == "opencode-go-work" or v.startswith("opencode-go-work/") or v == "OpenCode Work"):
+        sys.exit("hosts/x13yg2 overlay declares Work: " + v)
+walk(t)
+' "$DOTFILES/hosts/x13yg2/magpie.desired.json"
+check "magpie: hosts/x13yg2 overlay keeps the base Personal provider and reduces each base group to its Personal member" \
+    python3 -c '
+import json, sys
+base = json.load(open(sys.argv[1]))
+ov = json.load(open(sys.argv[2]))
+if set(ov) != {"providers", "groups"}:
+    sys.exit("hosts/x13yg2 overlay must declare only providers and groups: %r" % sorted(ov))
+bp = [p for p in base["providers"] if p.get("id") == "opencode-go-personal"]
+if len(bp) != 1:
+    sys.exit("base template has no single opencode-go-personal provider")
+if ov.get("providers") != bp:
+    sys.exit("hosts/x13yg2 overlay providers is not the base opencode-go-personal entry: %r" % (ov.get("providers"),))
+base_groups = {g["id"]: g for g in base["groups"]}
+og = ov.get("groups")
+if not isinstance(og, list):
+    sys.exit("hosts/x13yg2 overlay groups is not a list")
+if {g.get("id") for g in og if isinstance(g, dict)} != set(base_groups):
+    sys.exit("hosts/x13yg2 overlay group ids differ from base")
+for g in og:
+    bg = base_groups[g["id"]]
+    want = dict(bg)
+    want["models"] = bg["models"][:1]
+    if g != want:
+        sys.exit("group %s differs from the reduced base group: %r" % (g["id"], g))
+' "$_MAGPIE_TEMPLATE" "$DOTFILES/hosts/x13yg2/magpie.desired.json"
 # The baseline: no auto/* routing-group ids and no direct opencode-go provider in
 # models.json — pi logged out of it (2026-12), so magpie is the only Go route.
 _MAGPIE_MODELS="$DOTFILES/base/pi/.pi/agent/models.json"
@@ -3351,11 +3541,11 @@ check "magpie-apply: the function file is not git-ignored" \
 
 # The stub `magpie` every behavioural case puts first on PATH. Logs one argv line
 # per call to $MAGPIE_STUB_LOG and rewrites <files dir>/providers.json the way the
-# real CLI does: `provider add` picks its own id (MAGPIE_STUB_ADD_ID overrides it —
-# the real id non-determinism), `provider set` applies the k=v fields, `provider
-# fallback` sets the array. The files dir is $MAGPIE_STUB_FILES_DIR when set, else
-# $XDG_CONFIG_HOME/magpie, and `magpie data` reports it unlogged (a read-only
-# query, not a call). No network, no real magpie.
+# real CLI does: `provider add` honors id= like 0.1.6814 (MAGPIE_STUB_ADD_ID still
+# overrides it to force the CLI-ignores-id failure path), `provider set` applies
+# the k=v fields, `provider fallback` sets the array. The files dir is
+# $MAGPIE_STUB_FILES_DIR when set, else $XDG_CONFIG_HOME/magpie, and `magpie data`
+# reports it unlogged (a read-only query, not a call). No network, no real magpie.
 read -r -d '' _MAGPIE_STUB <<'PY' || true
 #!/usr/bin/env python3
 import json, os, re, sys
@@ -3442,7 +3632,12 @@ elif args[:2] == ["group", "set"]:
     save(obj)
 elif args[:2] == ["provider", "add"]:
     obj = load()
-    new_id = os.environ.get("MAGPIE_STUB_ADD_ID", args[2])
+    fields = {}
+    for a in args[3:]:
+        if "=" in a:
+            k, v = a.split("=", 1)
+            fields[k] = v
+    new_id = os.environ.get("MAGPIE_STUB_ADD_ID") or fields.get("id") or args[2]
     obj.setdefault("providers", []).append(
         {"id": new_id, "preset": args[2], "name": new_id, "models": []})
     save(obj)
@@ -3639,7 +3834,7 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             out=$(_magpie_run "$d" "$1" "" 2>&1) || exit 1
             case "$out" in *sk-LEAKCANARY-9f3a*) exit 1;; esac
             test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
-            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a" "$d/calls"' _ "$_MAGPIE_APPLY"
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a id=opencode-go" "$d/calls"' _ "$_MAGPIE_APPLY"
     # A keyless preset (opencode-zen) declares no keyEnv: apply adds it with no key
     # argument and must not read secrets/env.fish at all (the locked fixture proves it).
     check "magpie-apply: an absent keyless provider is added with no key and env.fish is not read" \
@@ -3648,8 +3843,17 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             printf '\''\0GITCRYPT\0\n'\'' > "$d/repo/secrets/env.fish"
             _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
             test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
-            grep -qx "provider add opencode-zen" "$d/calls" || exit 1
+            grep -qx "provider add opencode-zen id=opencode-zen" "$d/calls" || exit 1
             grep -q '\''"id": "opencode-zen"'\'' "$d/cfg/magpie/providers.json" || exit 1' _ "$_MAGPIE_APPLY"
+    # id= is honored by 0.1.6814: a fresh host lands the declared id verbatim even
+    # when it differs from the preset name.
+    check "magpie-apply: a fresh host lands the declared provider id via id=" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go-personal","preset":"opencode-go","keyEnv":"OPENCODE_PERSONAL_API_KEY"}]}'\'' "" '\''set -gx OPENCODE_PERSONAL_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            _magpie_run "$d" "$1" "" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a id=opencode-go-personal" "$d/calls" || exit 1
+            python3 -c "import json,sys; ids=[p[\"id\"] for p in json.load(open(sys.argv[1]))[\"providers\"]]; assert ids == [\"opencode-go-personal\"], ids" "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
     # The live file comes from `magpie data`, not from XDG_CONFIG_HOME: a magpie
     # resolving to another data dir (WSL interop) must still be applied where it reads.
     check "magpie-apply: the live file is magpie's data dir, not XDG_CONFIG_HOME" \
@@ -3657,7 +3861,7 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             trap "rm -rf \"$d\"" EXIT
             _magpie_run "$d" "$1" "MAGPIE_STUB_FILES_DIR=$d/alt/magpie" >/dev/null 2>&1 || exit 1
             test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
-            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a" "$d/calls" || exit 1
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a id=opencode-go" "$d/calls" || exit 1
             grep -q "opencode-go" "$d/alt/magpie/providers.json" || exit 1
             test ! -e "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
     check "magpie-apply: an absent provider with no key fails, names the env var, and makes no mutating magpie call" \
@@ -3963,8 +4167,69 @@ t = json.load(open(sys.argv[1]))
 assert [g[\"id\"] for g in t[\"groups\"]] == [\"spill-new\"], t[\"groups\"]
 assert t[\"mcp\"][\"servers\"][\"magpie-artifacts\"][\"args\"] == [\"mcp\", \"artifacts\"], t.get(\"mcp\")
 " "$d/repo/base/magpie/desired.json" || exit 1' _ "$_MAGPIE_APPLY"
+    # Host overlay: whole-top-level-key replacement over the five template keys.
+    # (i) Live has both providers and a 2-member group; the overlay shrinks it to
+    # the Personal provider and a 1-member group -> one group set, no provider call.
+    check "magpie-apply: host overlay sends one group set to the 1-member list and no provider call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"}]}'\'' '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","members":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/hosts/x13yg2"
+            printf "%s" '\''{"providers":[{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3"],"routing":"rotate"}]}'\'' > "$d/repo/hosts/x13yg2/magpie.desired.json"
+            _magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 1 || exit 1
+            grep -qx "group set glm-5.3 models=opencode-go-personal/glm-5.3" "$d/calls" || exit 1
+            ! grep -qE "^(provider |group add )" "$d/calls" || exit 1
+            python3 -c "import json,sys; gs=json.load(open(sys.argv[1]))[\"groups\"]; assert gs[0][\"members\"] == [\"opencode-go-personal/glm-5.3\"], gs" "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
+    # (ii) Fresh host with the overlay: only the overlay provider (declared id lands
+    # via id=) and the overlay's 1-member groups are added.
+    check "magpie-apply: fresh host with overlay adds only the overlay provider and 1-member groups" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3","hy4"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3","hy4"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"},{"id":"hy4","name":"Hy4","models":["opencode-go-personal/hy4","opencode-go-work/hy4"],"routing":"rotate"}]}'\'' "" '\''set -gx OPENCODE_PERSONAL_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/hosts/x13yg2"
+            printf "%s" '\''{"providers":[{"id":"opencode-go-personal","preset":"opencode-go","keyEnv":"OPENCODE_PERSONAL_API_KEY"}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3"],"routing":"rotate"},{"id":"hy4","name":"Hy4","models":["opencode-go-personal/hy4"],"routing":"rotate"}]}'\'' > "$d/repo/hosts/x13yg2/magpie.desired.json"
+            _magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" >/dev/null 2>&1 || exit 1
+            test "$(wc -l < "$d/calls" | tr -d " ")" -eq 3 || exit 1
+            grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a id=opencode-go-personal" "$d/calls" || exit 1
+            grep -qx "group add GLM-5.3 models=opencode-go-personal/glm-5.3 routing=rotate" "$d/calls" || exit 1
+            grep -qx "group add Hy4 models=opencode-go-personal/hy4 routing=rotate" "$d/calls" || exit 1
+            ! grep -q opencode-go-work "$d/calls" || exit 1
+            python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert [p[\"id\"] for p in d[\"providers\"]] == [\"opencode-go-personal\"], d[\"providers\"]; assert all(len(g[\"members\"]) == 1 for g in d[\"groups\"]), d[\"groups\"]" "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
+    # (iii) -n reports the merged drift, exits 1, and mutates nothing.
+    check "magpie-apply: -n on a host overlay reports merged drift, exits 1 and mutates nothing" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"}]}'\'' '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","models":["glm-5.3"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","members":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/hosts/x13yg2"
+            printf "%s" '\''{"providers":[{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3"],"routing":"rotate"}]}'\'' > "$d/repo/hosts/x13yg2/magpie.desired.json"
+            h=$(shasum "$d/cfg/magpie/providers.json")
+            out=$(_magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" -n 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in *"group glm-5.3 models updated"*) ;; *) exit 1;; esac
+            test ! -s "$d/calls" || exit 1
+            test "$(shasum "$d/cfg/magpie/providers.json")" = "$h"' _ "$_MAGPIE_APPLY"
+    # (iv) Promote routes overlay-declared keys to the overlay file and inherited
+    # keys to base; here the inherited settings/governance already match live, so
+    # base stays byte-identical.
+    check "magpie-apply: --promote writes overlay-declared keys to the overlay and leaves base untouched" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go-work","name":"OpenCode Work","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY","models":["glm-5.3"]},{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","keyEnv":"OPENCODE_PERSONAL_API_KEY","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3","opencode-go-work/glm-5.3"],"routing":"rotate"}],"settings":{"noAutoUpdate":false,"updateChannel":""},"governance":{"accountsDiscovery":"on","sessionsRead":"off"}}'\'' '\''{"providers":[{"id":"opencode-go-personal","preset":"opencode-go","name":"Live Personal","models":["hy4"]},{"id":"opencode-go-work","preset":"opencode-go","name":"OpenCode Work","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM Live","members":["opencode-go-personal/hy4"],"routing":"rotate"}]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/hosts/x13yg2"
+            printf "%s" '\''{"providers":[{"id":"opencode-go-personal","name":"OpenCode Personal","preset":"opencode-go","keyEnv":"OPENCODE_PERSONAL_API_KEY","models":["glm-5.3"]}],"groups":[{"id":"glm-5.3","name":"GLM-5.3","models":["opencode-go-personal/glm-5.3"],"routing":"rotate"}]}'\'' > "$d/repo/hosts/x13yg2/magpie.desired.json"
+            h=$(shasum "$d/repo/base/magpie/desired.json")
+            _magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" --promote >/dev/null 2>&1 || exit 1
+            test "$(shasum "$d/repo/base/magpie/desired.json")" = "$h" || exit 1
+            python3 -c "import json,sys; o=json.load(open(sys.argv[1])); assert set(o) == {\"providers\",\"groups\"}, set(o); assert o[\"providers\"] == [{\"id\":\"opencode-go-personal\",\"preset\":\"opencode-go\",\"name\":\"Live Personal\",\"keyEnv\":\"OPENCODE_PERSONAL_API_KEY\",\"models\":[\"hy4\"]}], o[\"providers\"]; assert o[\"groups\"] == [{\"id\":\"glm-5.3\",\"name\":\"GLM Live\",\"models\":[\"opencode-go-personal/hy4\"],\"routing\":\"rotate\"}], o[\"groups\"]" "$d/repo/hosts/x13yg2/magpie.desired.json" || exit 1
+            _magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" -n >/dev/null 2>&1 || exit 1' _ "$_MAGPIE_APPLY"
+    check "magpie-apply: an overlay with an unsupported top-level key exits 1 naming it and makes no magpie call" \
+        bash -c 'd=$(_magpie_sandbox '\''{"providers":[]}'\'') || exit 1
+            trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/hosts/x13yg2"
+            printf "%s" '\''{"providers":[],"bogusKey":true}'\'' > "$d/repo/hosts/x13yg2/magpie.desired.json"
+            out=$(_magpie_run "$d" "$1" "MAGPIE_APPLY_HOST=x13yg2" 2>&1)
+            test $? -eq 1 || exit 1
+            case "$out" in magpie-apply:*bogusKey*) ;; *) exit 1;; esac
+            test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
     else
-        _defer 43
+        _defer 49
     fi
 else
     _skip "magpie-apply: functional tests" "fish + python3 not both callable in this env"
@@ -4870,35 +5135,31 @@ else
 fi
 
 # ── Paseo ──────────────────────────────────────────────────────────────────
-# Paseo Desktop bundles its own daemon and CLI: it installs both itself and
-# updates them itself, so nothing here provisions or stows either. What this repo
-# owns is the daemon's config.json — the file the daemon reads its intent from
-# (listen address, allowed Host headers, provider toggles, agent profiles) and
-# writes back only on an explicit edit (`paseo daemon config set`, the app's
-# Settings panes), which is why it is stowed rather than templated — plus the
-# desktop app's four settings in ~/Library/Application Support/Paseo.
+# macOS: Paseo Desktop bundles its own daemon and CLI (self-updating), so the
+# repo owns only the host daemon config (hosts/mbpm3) plus desktop settings
+# (os/macos). WSL: the CLI/daemon comes from mise (npm:@getpaseo/cli, linux), the
+# daemon config + systemd --user unit are stowed from os/wsl/paseo, and the
+# Windows desktop settings are pushed by os/wsl/up.sh. The daemon reads its
+# intent from config.json (listen, hostnames, providers, profiles) and writes
+# back only on explicit edits (`paseo daemon config set` / app Settings panes).
 section "Paseo (daemon config + desktop settings)"
 
-# hosts/mbpm3, not base: daemon.listen is the machine's Tailscale name and
-# daemon.hostnames repeats it, so one shared copy would make a second host's
-# daemon fail to bind. The macOS host layer is stowed wholesale (bootstrap), so
-# adding this package needed no stow-list edit.
-_PASEO_CFG="$DOTFILES/hosts/mbpm3/paseo/.paseo/config.json"
+# Shared daemon-config assertions, run once per host/platform config. macOS
+# keeps daemon.listen on the host's Tailscale name (hosts/mbpm3); WSL listens
+# on 127.0.0.1:6768 for the Windows desktop app's localhost connection.
+_check_paseo_common() {
+    local label="$1" cfg="$2" launcher="$3"
+    check "$label daemon config is valid JSON" \
+        python3 -m json.tool "$cfg"
 
-check "paseo: daemon config ships in hosts/mbpm3 (tailnet listen is per-machine)" \
-    test -f "$_PASEO_CFG"
-
-check "paseo: daemon config is valid JSON" \
-    python3 -m json.tool "$_PASEO_CFG"
-
-# The agent profile picks the harness and thinking effort, not the model: pi's
-# template owns model intent (docs/STACK.md), and the bundled schema marks
-# agentProfiles[].model optional (app.asar, measured 2026-12).
-# The profile carries no model so pi's template default applies at launch. Per-session
-# model and thinking overrides from the Paseo app (phone included, `update_agent`
-# settings) are runtime state and stay allowed — the ban is on the profile default.
-check "paseo: agentProfiles carry no model field (pi template owns model intent)" \
-    python3 -c '
+    # The agent profile picks the harness and thinking effort, not the model: pi's
+    # template owns model intent (docs/STACK.md), and the bundled schema marks
+    # agentProfiles[].model optional (app.asar, measured 2026-12).
+    # The profile carries no model so pi's template default applies at launch. Per-session
+    # model and thinking overrides from the Paseo app (phone included, `update_agent`
+    # settings) are runtime state and stay allowed — the ban is on the profile default.
+    check "$label agentProfiles carry no model field (pi template owns model intent)" \
+        python3 -c '
 import json, sys
 profiles = (json.load(open(sys.argv[1])).get("daemon") or {}).get("agentProfiles") or []
 if not profiles:
@@ -4906,12 +5167,12 @@ if not profiles:
 bad = [p.get("id") for p in profiles if "model" in p]
 if bad:
     sys.exit("agentProfiles declare a model: %r" % (bad,))
-' "$_PASEO_CFG"
-# Effort is the one model-adjacent fact Paseo owns at launch, so it must equal pi's
-# template default: flipping defaultThinkingLevel must not leave Paseo sessions on
-# the old level silently.
-check "paseo: agentProfiles keep provider pi and match pi's default thinking level" \
-    python3 -c '
+' "$cfg"
+    # Effort is the one model-adjacent fact Paseo owns at launch, so it must equal pi's
+    # template default: flipping defaultThinkingLevel must not leave Paseo sessions on
+    # the old level silently.
+    check "$label agentProfiles keep provider pi and match pi's default thinking level" \
+        python3 -c '
 import json, sys
 profiles = (json.load(open(sys.argv[1])).get("daemon") or {}).get("agentProfiles") or []
 want = json.load(open(sys.argv[2])).get("defaultThinkingLevel")
@@ -4919,9 +5180,9 @@ if not any(p.get("provider") == "pi" and p.get("thinkingOptionId") == want
            for p in profiles):
     sys.exit("no agentProfile with provider=pi thinkingOptionId=%r: %r"
              % (want, [{k: p.get(k) for k in ("provider", "thinkingOptionId")} for p in profiles]))
-' "$_PASEO_CFG" "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
-check "paseo: only pi and claude are active; built-in providers stay explicitly disabled" \
-    python3 -c '
+' "$cfg" "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
+    check "$label only pi and claude are active; built-in providers stay explicitly disabled" \
+        python3 -c '
 import json, sys
 agents = json.load(open(sys.argv[1])).get("agents") or {}
 prov = agents.get("providers") or {}
@@ -4933,13 +5194,131 @@ for name in ("pi", "claude"):
         sys.exit("%s provider command missing" % name)
 if "metadataGeneration" in agents:
     sys.exit("paseo empty metadataGeneration block returned")
-' "$_PASEO_CFG"
+' "$cfg"
+
+    # `paseo daemon set-password` writes a bcrypt hash into
+    # daemon.auth.password in THIS file (docs: configuration.md, "Password
+    # authentication"), and the file is tracked: a password set on the host would be
+    # one `git add` away from the repo in the clear. The structured check names the
+    # path to unset; the second pass is the backstop for the hash landing anywhere
+    # else in the file (a nested key, a renamed field).
+    check "$label no daemon password hash is committed" \
+        python3 -c '
+import json, re, sys
+d = json.load(open(sys.argv[1]))
+auth = (d.get("daemon") or {}).get("auth") or {}
+if auth.get("password"):
+    sys.exit("daemon.auth.password is committed — remove it before tracking this file")
+blob = open(sys.argv[1]).read()
+if re.search(r"\$2[aby]\$[0-9]{2}\$", blob):
+    sys.exit("a bcrypt hash appears in the file outside daemon.auth.password")
+' "$cfg"
+
+    # A daemon bound to the tailnet name answers the phone's Host header from
+    # daemon.hostnames; if the two drift the app connects and then gets refused.
+    check "$label daemon.hostnames covers the daemon.listen host" \
+        python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon", {})
+listen = d.get("listen") or ""
+host = listen.rsplit(":", 1)[0] if listen else ""
+if not host:
+    sys.exit("daemon.listen is unset — nothing to bind")
+if host in ("127.0.0.1", "0.0.0.0", "localhost", "::1"):
+    sys.exit(0)
+if host not in (d.get("hostnames") or []):
+    sys.exit("daemon.listen host %r is missing from daemon.hostnames %r" % (host, d.get("hostnames")))
+' "$cfg"
+
+    # The daemon starts under launchd/systemd with no direnv hook, so both enabled
+    # harnesses launch through paseo-agent-env, which hands an agent the .envrc scope
+    # of the directory it starts in and no wider (docs/AGENT-SAFETY.md §5, 2026-12-17).
+    # A provider without it either fails MCP auth or, under a blanket `direnv exec`,
+    # leaks the work credentials into ~/dotfiles.
+    check "$label pi and claude both launch through ~/bin/paseo-agent-env" \
+        python3 -c '
+import json, sys
+p = json.load(open(sys.argv[1]))["agents"]["providers"]
+launcher = sys.argv[2]
+for name in ("pi", "claude"):
+    cmd = p.get(name, {}).get("command") or []
+    if cmd[:1] != [launcher] or len(cmd) < 2:
+        sys.exit("%s.command does not start with the launcher %r: %r" % (name, launcher, cmd))
+' "$cfg" "$launcher"
+
+    # A plugin install from the Paseo UI lands in the stowed daemon config under the
+    # schema's top-level plugins/pluginRegistries/pluginsEnabled keys. Tolerated (no
+    # key-set pin) and shape-checked when present.
+    check "$label plugin registries are https URLs and plugin blocks parse" \
+        python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+regs = d.get("pluginRegistries")
+if regs is not None:
+    if not isinstance(regs, list) or not all(isinstance(x, str) and x.startswith("https://") for x in regs):
+        sys.exit("pluginRegistries must be a list of https URLs: %r" % (regs,))
+for k in ("plugins", "pluginsEnabled"):
+    if k in d and not isinstance(d[k], (list, dict, bool)):
+        sys.exit("%s has an unexpected type: %s" % (k, type(d[k]).__name__))
+' "$cfg"
+}
+
+# hosts/mbpm3, not base: daemon.listen is the machine's Tailscale name and
+# daemon.hostnames repeats it, so one shared copy would make a second host's
+# daemon fail to bind. The macOS host layer is stowed wholesale (bootstrap), so
+# adding this package needed no stow-list edit.
+_PASEO_CFG="$DOTFILES/hosts/mbpm3/paseo/.paseo/config.json"
+
+check "paseo: daemon config ships in hosts/mbpm3 (tailnet listen is per-machine)" \
+    test -f "$_PASEO_CFG"
+_check_paseo_common "paseo:" "$_PASEO_CFG" "/Users/sett/bin/paseo-agent-env"
 
 # Every other file in ~/.paseo is runtime state (agents/, projects/, schedules/,
 # worktrees/, logs, pid, credential keys). Tracking one of those would commit a
 # machine's live sessions; the intent lives in config.json alone.
 check "paseo: only config.json is tracked from ~/.paseo" \
     bash -c 'test "$(git -C "$1" ls-files hosts/mbpm3/paseo)" = "hosts/mbpm3/paseo/.paseo/config.json"' \
+    _ "$DOTFILES"
+
+# WSL package: daemon config + systemd --user unit in one os/wsl/paseo stow
+# package. The WSL daemon listens on loopback 127.0.0.1:6768; the Windows desktop
+# app connects over WSL2 localhost forwarding (relay off, no plugins).
+_PASEO_WSL_CFG="$DOTFILES/os/wsl/paseo/.paseo/config.json"
+_PASEO_WSL_UNIT="$DOTFILES/os/wsl/paseo/.config/systemd/user/paseo.service"
+check "paseo (WSL): daemon config ships in os/wsl/paseo" \
+    test -f "$_PASEO_WSL_CFG"
+_check_paseo_common "paseo (WSL):" "$_PASEO_WSL_CFG" "/home/sett/bin/paseo-agent-env"
+check "paseo (WSL): daemon listens only on 127.0.0.1:6768" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if d.get("listen") != "127.0.0.1:6768":
+    sys.exit("WSL daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): relay is disabled" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if (d.get("relay") or {}).get("enabled") is not False:
+    sys.exit("WSL daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): no plugins block ships in the WSL daemon config" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
+    sys.exit("WSL config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): systemd --user unit exists and starts the mise paseo daemon" \
+    test -f "$_PASEO_WSL_UNIT"
+check_has "paseo (WSL): unit runs 'paseo daemon run --home %h/.paseo' via the mise shim" \
+    '^ExecStart=%h/.local/share/mise/shims/paseo daemon run --home %h/\.paseo$' "$_PASEO_WSL_UNIT"
+check_has "paseo (WSL): unit is Type=simple with Restart=on-failure" \
+    '^Restart=on-failure$' "$_PASEO_WSL_UNIT"
+check_has "paseo (WSL): unit installs into default.target" \
+    '^WantedBy=default\.target$' "$_PASEO_WSL_UNIT"
+check "paseo (WSL): only config.json and the systemd unit are tracked from os/wsl/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/paseo | sort)" = "$(printf "%s\n%s" "os/wsl/paseo/.config/systemd/user/paseo.service" "os/wsl/paseo/.paseo/config.json")"' \
     _ "$DOTFILES"
 
 # Desktop-app settings (releaseChannel, notification sound, daemon
@@ -4964,55 +5343,36 @@ check "paseo: only desktop-settings.json is tracked from ~/Library/Application S
     bash -c 'test "$(git -C "$1" ls-files os/macos/paseo)" = "os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"' \
     _ "$DOTFILES"
 
-# `paseo daemon set-password` writes a bcrypt hash into 
-# daemon.auth.password in THIS file (docs: configuration.md, "Password
-# authentication"), and the file is tracked: a password set on the host would be
-# one `git add` away from the repo in the clear. The structured check names the
-# path to unset; the second pass is the backstop for the hash landing anywhere
-# else in the file (a nested key, a renamed field).
-check "paseo: no daemon password hash is committed" \
+# WSL Windows GUI: the app's built-in daemon must stay off so only the WSL
+# daemon on 127.0.0.1:6768 serves sessions. up.sh pushes this file to
+# %APPDATA%\Paseo\desktop-settings.json before the app's first launch.
+_PASEO_DSK_WSL="$DOTFILES/os/wsl/windows/paseo/desktop-settings.json"
+check "paseo (WSL): Windows desktop settings ship in os/wsl/windows/paseo" \
+    test -f "$_PASEO_DSK_WSL"
+check "paseo (WSL): Windows desktop settings valid JSON, built-in daemon off, no keep-running" \
     python3 -c '
-import json, re, sys
+import json, sys
 d = json.load(open(sys.argv[1]))
-auth = (d.get("daemon") or {}).get("auth") or {}
-if auth.get("password"):
-    sys.exit("daemon.auth.password is committed — remove it before tracking this file")
-blob = open(sys.argv[1]).read()
-if re.search(r"\$2[aby]\$[0-9]{2}\$", blob):
-    sys.exit("a bcrypt hash appears in the file outside daemon.auth.password")
-' "$_PASEO_CFG"
+if d.get("version") != 1:
+    sys.exit("unknown schema version: %r" % (d.get("version"),))
+daemon = (d.get("settings") or {}).get("daemon") or {}
+if daemon.get("manageBuiltInDaemon") is not False:
+    sys.exit("settings.daemon.manageBuiltInDaemon must be false: %r" % (daemon,))
+if daemon.get("keepRunningAfterQuit") is not False:
+    sys.exit("settings.daemon.keepRunningAfterQuit must be false: %r" % (daemon,))
+' "$_PASEO_DSK_WSL"
+check "paseo (WSL): only desktop-settings.json is tracked from os/wsl/windows/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/windows/paseo)" = "os/wsl/windows/paseo/desktop-settings.json"' \
+    _ "$DOTFILES"
+check_has "up.sh: pushes Paseo desktop settings to %APPDATA%/Paseo" \
+    'PASEO_DSK_WIN=.*WIN_APPDATA/Paseo/desktop-settings\.json' "$DOTFILES/os/wsl/up.sh"
+check_has "up.sh: Paseo desktop settings source is os/wsl/windows/paseo" \
+    'PASEO_DSK_SRC=.*paseo/desktop-settings\.json' "$DOTFILES/os/wsl/up.sh"
+check_has "up.sh: copies Paseo desktop settings idempotently (cp -f)" \
+    'cp -f "\$PASEO_DSK_SRC" "\$PASEO_DSK_WIN"' "$DOTFILES/os/wsl/up.sh"
 
-# A daemon bound to the tailnet name answers the phone's Host header from
-# daemon.hostnames; if the two drift the app connects and then gets refused.
-check "paseo: daemon.hostnames covers the daemon.listen host" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1])).get("daemon", {})
-listen = d.get("listen") or ""
-host = listen.rsplit(":", 1)[0] if listen else ""
-if not host:
-    sys.exit("daemon.listen is unset — nothing to bind")
-if host in ("127.0.0.1", "0.0.0.0", "localhost", "::1"):
-    sys.exit(0)
-if host not in (d.get("hostnames") or []):
-    sys.exit("daemon.listen host %r is missing from daemon.hostnames %r" % (host, d.get("hostnames")))
-' "$_PASEO_CFG"
-
-# The daemon starts under launchd with no direnv hook, so both enabled harnesses launch
-# through paseo-agent-env, which hands an agent the .envrc scope of the directory it
-# starts in and no wider (docs/AGENT-SAFETY.md §5, 2026-12-17). A provider without it
-# either fails MCP auth or, under a blanket `direnv exec`, leaks the work credentials
-# into ~/dotfiles.
+# Shared agent launcher used by both configs (macOS /Users/sett, WSL /home/sett).
 _PAE="$DOTFILES/base/paseo/bin/paseo-agent-env"
-check "paseo: pi and claude both launch through ~/bin/paseo-agent-env" \
-    python3 -c '
-import json, sys
-p = json.load(open(sys.argv[1]))["agents"]["providers"]
-for name in ("pi", "claude"):
-    cmd = p.get(name, {}).get("command") or []
-    if cmd[:1] != ["/Users/sett/bin/paseo-agent-env"] or len(cmd) < 2:
-        sys.exit("%s.command does not start with the launcher: %r" % (name, cmd))
-' "$_PASEO_CFG"
 check "paseo-agent-env: is executable (Paseo execs it directly)" test -x "$_PAE"
 # No .sh suffix, so the shellcheck pass over every script never sees it.
 check "paseo-agent-env: parses (sh -n)" sh -n "$_PAE"
@@ -5075,12 +5435,33 @@ check "paseo: the app's own install (skills, ~/.local/bin/paseo) is not tracked"
 # would replace the link with a plain file and the repo copy would go stale
 # without an error — catch that here. Absent on CI, hence the skip.
 if [[ -e "$HOME/.paseo/config.json" || -L "$HOME/.paseo/config.json" ]]; then
+    if grep -qi microsoft /proc/version 2>/dev/null; then
+        _PASEO_LIVE_TRACKED="$DOTFILES/os/wsl/paseo/.paseo/config.json"
+    else
+        _PASEO_LIVE_TRACKED="$DOTFILES/hosts/$HOST/paseo/.paseo/config.json"
+    fi
     check "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
         bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
-        _ "$HOME/.paseo/config.json" "$DOTFILES/hosts/mbpm3/paseo/.paseo/config.json"
+        _ "$HOME/.paseo/config.json" "$_PASEO_LIVE_TRACKED"
 else
     _skip "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
         "no live paseo home on this host (CI)"
+fi
+
+# WSL daemon is owned by the stowed systemd --user unit. Gate on the live WSL
+# pieces so CI and non-Paseo hosts skip instead of failing on absent systemd.
+if grep -qi microsoft /proc/version 2>/dev/null \
+    && command -v systemctl >/dev/null 2>&1 \
+    && [[ -e "$HOME/.config/systemd/user/paseo.service" || -L "$HOME/.config/systemd/user/paseo.service" ]]; then
+    check "paseo (WSL): systemd --user paseo.service is active" \
+        bash -c 'XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+            systemctl --user is-active --quiet paseo.service'
+    check "paseo (WSL): live unit is the stow link into os/wsl/paseo" \
+        bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
+        _ "$HOME/.config/systemd/user/paseo.service" "$_PASEO_WSL_UNIT"
+else
+    _skip "paseo (WSL): live systemd unit active and stowed" \
+        "no WSL paseo systemd unit on this host (CI)"
 fi
 
 # The desktop settings store has no realpath before its rename, so the first
@@ -5097,21 +5478,6 @@ else
         "no live paseo desktop settings on this host (CI)"
 fi
 
-# A plugin install from the Paseo UI lands in the stowed daemon config under the
-# schema's top-level plugins/pluginRegistries/pluginsEnabled keys. Tolerated (no
-# key-set pin) and shape-checked when present.
-check "paseo: plugin registries are https URLs and plugin blocks parse" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-regs = d.get("pluginRegistries")
-if regs is not None:
-    if not isinstance(regs, list) or not all(isinstance(x, str) and x.startswith("https://") for x in regs):
-        sys.exit("pluginRegistries must be a list of https URLs: %r" % (regs,))
-for k in ("plugins", "pluginsEnabled"):
-    if k in d and not isinstance(d[k], (list, dict, bool)):
-        sys.exit("%s has an unexpected type: %s" % (k, type(d[k]).__name__))
-' "$_PASEO_CFG"
 
 # A UI write to desktop-settings.json replaces the stow link with a plain file
 # (its writer has no realpath). paseo-promote folds those bytes back and relinks.
@@ -5163,6 +5529,16 @@ check "bootstrap: _ensure_paseo_config runs before _stow_preflight, not just the
     bash -c 'c=$(grep -n "^ *_ensure_paseo_config$" "$1" | tail -1 | cut -d: -f1)
         p=$(grep -n "^ *_stow_preflight$" "$1" | tail -1 | cut -d: -f1)
         test -n "$c" && test -n "$p" && test "$c" -lt "$p"' _ "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_daemon defined" \
+    '^ensure_paseo_daemon\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_daemon reloads and enables systemd --user paseo.service" \
+    'systemctl --user enable --now paseo\.service' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_daemon refuses Windows-interop paseo" \
+    'bin.*== /mnt/c/\*' "$DOTFILES/bootstrap.sh"
+check "bootstrap: ensure_paseo_daemon called from main after ensure_mise" \
+    bash -c 'c=$(grep -n "^ *ensure_paseo_daemon$" "$1" | tail -1 | cut -d: -f1)
+        m=$(grep -n "^ *ensure_mise$" "$1" | head -1 | cut -d: -f1)
+        test -n "$c" && test -n "$m" && test "$c" -gt "$m"' _ "$DOTFILES/bootstrap.sh"
 # End-to-end for the ordering above: a plain ~/.paseo/config.json is a FATAL
 # conflict for _stow_preflight, so a run WITHOUT the backup aborts and one with
 # it proceeds. Both halves are asserted, or the test would pass on a preflight
@@ -5199,13 +5575,13 @@ check_full "bootstrap: _ensure_paseo_config backs up a differing live config" \
         printf "%s" "{\"daemon\": {\"listen\": \"tracked\"}}" > "$d/dotfiles/hosts/h/paseo/.paseo/config.json"
         printf "%s" "{\"daemon\": {\"listen\": \"live\"}}" > "$d/.paseo/config.json"
         sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
-        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
         test ! -e "$d/.paseo/config.json" || exit 1
         b=$(ls "$d"/.paseo/config.json.pre-dotfiles-* 2>/dev/null | head -1)
         test -n "$b" || exit 1
         grep -q "live" "$b" || exit 1
         printf "%s" "{\"daemon\": {\"listen\": \"tracked\"}}" > "$d/.paseo/config.json"
-        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
         # Identical bytes are still a FATAL preflight conflict, so they must be
         # dropped too — nothing is lost (the tracked copy holds them) and no
         # second backup appears.
@@ -5229,7 +5605,7 @@ if command -v stow >/dev/null 2>&1; then
         printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"stable\"}}" > "$tracked/desktop-settings.json"
         sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
         printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"live\"}}" > "$live/desktop-settings.json"
-        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
         test ! -e "$live/desktop-settings.json" || exit 1
         b=$(ls "$live"/desktop-settings.json.pre-dotfiles-* 2>/dev/null | head -1)
         test -n "$b" || exit 1
@@ -5238,7 +5614,7 @@ if command -v stow >/dev/null 2>&1; then
         env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _stow_preflight" >/dev/null 2>&1 || exit 1
         # A byte-identical copy is dropped, not backed up again.
         printf "%s" "{\"version\": 1, \"settings\": {\"releaseChannel\": \"stable\"}}" > "$live/desktop-settings.json"
-        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=macos; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
         test ! -e "$live/desktop-settings.json" || exit 1
         test "$(ls "$live"/desktop-settings.json.pre-dotfiles-* | wc -l)" -eq 1 || exit 1
         exit 0' _ "$DOTFILES/bootstrap.sh" "$_PASEO_DSK_E2E"
@@ -5246,6 +5622,24 @@ if command -v stow >/dev/null 2>&1; then
 else
     _skip "bootstrap: _ensure_paseo_config backs up differing desktop settings" "stow not installed"
 fi
+
+# WSL uses the os/wsl/paseo pair; the Windows desktop settings are pushed by
+# up.sh, so the macOS desktop-settings pair must be left alone there.
+check_full "bootstrap: _ensure_paseo_config uses os/wsl config on WSL and ignores desktop settings" \
+    bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+        mkdir -p "$d/dotfiles/os/wsl/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo"
+        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/wsl/paseo/.paseo/config.json"
+        printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
+        printf "%s" "{\"daemon\": {\"listen\": \"live-wsl\"}}" > "$d/.paseo/config.json"
+        printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/Library/Application Support/Paseo/desktop-settings.json"
+        sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
+        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=wsl; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
+        test ! -e "$d/.paseo/config.json" || exit 1
+        b=$(ls "$d"/.paseo/config.json.pre-dotfiles-* 2>/dev/null | head -1)
+        test -n "$b" || exit 1
+        grep -q "live-wsl" "$b" || exit 1
+        test -f "$d/Library/Application Support/Paseo/desktop-settings.json" || exit 1
+        exit 0' _ "$DOTFILES/bootstrap.sh"
 
 # Claude Code reports turn/session events to the daemon through its hooks, but
 # only inside a Paseo terminal: PASEO_TERMINAL_ID is set there and nowhere else,

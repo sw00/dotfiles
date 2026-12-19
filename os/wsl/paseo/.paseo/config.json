@@ -1,0 +1,73 @@
+{
+  "$schema": "https://paseo.sh/schemas/paseo.config.v1.json",
+  "version": 1,
+  "daemon": {
+    "listen": "127.0.0.1:6768",
+    "hostnames": [
+      "localhost",
+      ".localhost"
+    ],
+    "mcp": {
+      "injectIntoAgents": true
+    },
+    "autoArchiveAfterMerge": true,
+    "enableTerminalAgentHooks": true,
+    "agentProfiles": [
+      {
+        "id": "agent_profile_mwjv4ez5_4z07t6m81ov",
+        "name": "Default pi",
+        "icon": "terminal",
+        "color": "emerald",
+        "provider": "pi",
+        "thinkingOptionId": "high",
+        "notes": "Pi harness; model intent lives in pi's settings template, the role roster in base/pi/README.md and the escalation policy in AGENTS.md."
+      }
+    ],
+    "cors": {
+      "allowedOrigins": [
+        "https://app.paseo.sh"
+      ]
+    },
+    "relay": {
+      "enabled": false
+    }
+  },
+  "app": {
+    "baseUrl": "https://app.paseo.sh"
+  },
+  "agents": {
+    "providers": {
+      "codex": {
+        "enabled": false
+      },
+      "copilot": {
+        "enabled": false
+      },
+      "opencode": {
+        "enabled": false
+      },
+      "antigravity": {
+        "enabled": false
+      },
+      "muse": {
+        "enabled": false
+      },
+      "pi": {
+        "command": [
+          "/home/sett/bin/paseo-agent-env",
+          "/home/sett/.local/bin/pi"
+        ],
+        "shownModels": [
+          "magpie/group/deepseek-v4.1-flash",
+          "claude-bridge/claude-sonnet-5-5"
+        ]
+      },
+      "claude": {
+        "command": [
+          "/home/sett/bin/paseo-agent-env",
+          "/home/sett/.local/bin/claude"
+        ]
+      }
+    }
+  }
+}

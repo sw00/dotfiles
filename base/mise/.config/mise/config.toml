@@ -113,6 +113,13 @@ os = ["linux"]
 version = "latest"
 os = ["linux"]
 
+# Paseo's CLI/daemon is bundled inside the macOS desktop app (self-updating), so
+# only Linux/WSL installs it from npm. WSL runs the daemon (systemd --user unit
+# stowed from os/wsl/paseo) and the Windows desktop app connects over localhost.
+[tools."npm:@getpaseo/cli"]
+version = "latest"
+os = ["linux"]
+
 # PiG (MichaelKinsy/PiG, pi-in-go.dev) — the pi-compatible Go harness this repo
 # provisions; `pi-use pig` makes it the `pi` on PATH.  It is mise-managed
 # precisely BECAUSE of the note above: it has no self-updater, so unlike pi and

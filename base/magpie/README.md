@@ -9,6 +9,16 @@ and Claude Code. `magpie-apply` (in `base/fish`) reads `desired.json` and drives
 the magpie CLI to match it; `magpie-apply --promote` writes live UI edits back
 into the template.
 
+A host may also carry a bare overlay file `hosts/<host>/magpie.desired.json`
+(host = `hostname -s` lowercased; never a stow package). The overlay replaces
+WHOLE top-level keys of the base template for the five template keys (`providers`,
+`groups`, `settings`, `governance`, `mcp`): an overlay key replaces the base key
+entirely, omitted keys inherit `base/magpie/desired.json`, and any other top-level
+key is rejected. `magpie-apply` and `-n` compare the merged view. `hosts/x13yg2`
+is Personal-only: its overlay keeps only `opencode-go-personal` and reduces the
+five route groups to one Personal member each, so OpenCode Go Work and team LLMs
+are not declared on that host.
+
 Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
 and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
 would put symlinks under a directory the app rewrites. `secrets/` sets the precedent
@@ -83,7 +93,9 @@ turns on Personal and Work for aggregate throughput, a session keeps the account
 that answered while its cache is warm, and a 429/403 fails over to the other
 subscription. They are pi's defaults (and Paseo's, since its profiles carry no
 model): the default chat model, worker/driver, oracle, navigator, reviewer and
-web-search summaries each pin the semantic id for their model.
+web-search summaries each pin the semantic id for their model. A one-member group
+is valid too: magpie accepts a one-member rotate group, and the Personal-only
+`hosts/x13yg2` overlay uses one Personal member per group.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.
@@ -117,6 +129,9 @@ The template names env vars, never keys. Rotation is `magpie provider set <id> k
 
 ## Apply rules
 
+- Host overlay: apply and `-n` operate on the merged view (overlay keys replace
+  base keys whole). An overlay that shrinks `providers` must therefore also
+  declare `groups` whose members only reference the remaining providers.
 - Partitive: touch only what the template declares, never remove anything. No
   `provider rm`, no fallback clear, no `group rm`; an explicit shorter `models`
   list DOES replace (shrink) the exposed list, because `provider set <id> models=a,b`
@@ -155,8 +170,8 @@ The template names env vars, never keys. Rotation is `magpie provider set <id> k
 - Exit codes: 0 converged, 1 drift or error, 2 bad argument.
 - Keys are never printed. `keyEnv` resolves from the environment, else from
   `secrets/env.fish`; a locked file exits 1 naming var and file.
-- Caveat: `magpie provider add <preset> <key>` passes the key in argv, so it shows
-  in `ps` for the life of the call.
+- Caveat: `magpie provider add <preset> <key> id=<id>` passes the key in argv, so
+  it shows in `ps` for the life of the call.
 
 ## Promote (live → template)
 
@@ -165,6 +180,10 @@ it reads the live state and rewrites `desired.json` for every key the template
 tracks. Manual only — bootstrap calls `magpie-apply` with no flag, and `check.sh`
 tombstones `--promote` in `bootstrap.sh`. `-n --promote` prints the change list and
 writes nothing (exit 1 on a would-change, 0 when converged).
+
+With a host overlay, promote writes each top-level key back to the file it was
+sourced from: overlay-declared keys go to the overlay file, inherited keys to
+`base/magpie/desired.json`. `mcp` stays in the file that declares it.
 
 - Promoted: declared providers (`name`, `preset`, `models` in live order, `fallback`;
   `keyEnv` carried over from the template entry of the same id), every live group
@@ -223,9 +242,10 @@ request, so a moved binary is a new serving path. Bootstrap never forces
   `~/.config/magpie/library` absent.
 - `magpie provider set <id> models=a,b` parses the comma list.
 - `magpie provider models <id> a,b` takes the comma string as ONE model id.
-- `magpie provider add <preset> <key>` picks the id itself and may merge a repeat
-  preset into another key instead of creating `<preset>-2`. `magpie-apply` re-reads
-  live state and stops with exit 1 if the id is absent.
+- `magpie provider add <preset> <key> id=<declared id>` honors `id=` on 0.1.6814
+  (measured in a throwaway data dir, both keyless and keyed). `magpie-apply` passes
+  the declared id and still re-reads live state, stopping with exit 1 if the id is
+  absent (a CLI that ignores `id=` picks its own or merges a repeat preset).
 - `magpie provider add <id> preset=…` is rejected: `unknown field "preset"`.
 
 ## Free-tier note

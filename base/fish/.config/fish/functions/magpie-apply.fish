@@ -2,9 +2,13 @@
 # settings, governance and the magpie-artifacts MCP entries) to magpie's own live
 # state by driving the magpie CLI, and promote live edits back into the template.
 #
-# Two files, on purpose:
+# Intent lives in two files, on purpose:
 #   $DOTFILES/base/magpie/desired.json    tracked, INTENT only, never read by
 #                                         magpie (a non-stowed dir, like secrets/)
+#   $DOTFILES/hosts/<host>/magpie.desired.json
+#                                         optional per-host overlay, a bare host
+#                                         file (host = hostname -s lowercased; not
+#                                         a stow package)
 #   ~/.config/magpie/providers.json       live, NOT stowed, NOT tracked, written
 #                                         by magpie
 # magpie owns its data dir: it rewrites providers.json and leaves `.bak` siblings
@@ -14,6 +18,14 @@
 # included), and two hosts pulling the same branch fighting over the same bytes.
 # So the live file stays host-local and only magpie writes it; the repo tracks
 # intent in the template, and this command drives the CLI to make live match.
+#
+# Host overlay: `hosts/<host>/magpie.desired.json` replaces WHOLE top-level keys
+# for the five template keys (providers, groups, settings, governance, mcp). An
+# overlay key replaces the base key entirely; omitted keys inherit base; any other
+# top-level key is rejected. Apply and `-n` compare the merged view. `--promote`
+# writes each key back to the file it was sourced from: overlay-declared keys go
+# to the overlay file, inherited keys to the base template. `MAGPIE_APPLY_HOST`
+# overrides the hostname derivation for tests.
 #
 # Partitive: apply touches only what the template DECLARES, and it never removes
 # anything — no provider rm, no fallback clear, no model shrink except by an
@@ -30,25 +42,27 @@
 # store — the BINARY GITCRYPT magic header — is refused, never parsed; the file
 # is only read when a key is actually needed, so a locked repo still converges and
 # still dry-runs). A key is passed only when creating a provider:
-# `magpie provider add <preset> <key>`; an entry with no `keyEnv` (a keyless
-# preset like opencode-zen) is added as `magpie provider add <preset>`, and
+# `magpie provider add <preset> [<key>] id=<declared id>`; an entry with no
+# `keyEnv` (a keyless preset like opencode-zen) is added without a key, and
 # secrets/env.fish is not read at all. That argv is briefly visible in `ps` on
 # this host — creation is the only place the key appears; rotation is
 # `magpie provider set <id> key=…` by hand. Nothing here prints a key, and the
 # tail reported from a failed magpie call has the key scrubbed out.
 #
-# Creation is not id-deterministic: `magpie provider add <preset> <key>` lets
-# magpie pick the id (opencode-go, then opencode-go-2; one sandbox run merged a
-# second key into the first provider). Apply verifies the declared id landed and
-# stops with what the live file does have, rather than guessing or renaming.
+# Provider creation passes the declared id: magpie 0.1.6814 honors `id=` (measured
+# in a throwaway data dir, both keyless and keyed), so a fresh host lands the
+# template id verbatim. Apply still re-reads the live file and stops if the
+# declared id is absent, rather than guessing or renaming; the check.sh stub can
+# force a different id to prove that path.
 #
 # Routing groups live in the same magpie-owned providers.json under a top-level
 # `groups` list. A declared group fixes its ordered `models` (member refs), name
 # and routing — order matters for routing=order spillover, so it is compared as a
-# list, not a set. Applying adds an absent group with `magpie group add <name>
-# models=… routing=…` and then verifies the slug id magpie made from the name;
-# drift goes through one `magpie group set <id>` carrying only changed fields.
-# Live-only groups are left alone; apply never removes a group.
+# list, not a set. A one-member group is valid (a host with only one subscription
+# uses one-member rotate groups). Applying adds an absent group with `magpie group
+# add <name> models=… routing=…` and then verifies the slug id magpie made from
+# the name; drift goes through one `magpie group set <id>` carrying only changed
+# fields. Live-only groups are left alone; apply never removes a group.
 #
 # Settings and governance are partitive the same way: only the keys the template
 # declares are read and set, so a provider-only template makes no settings call at
@@ -73,10 +87,12 @@
 #              (exits 1 when anything would change, 0 when converged)
 #   --promote  the other direction: rewrite the template with LIVE values for
 #              every key the template tracks (providers, groups, settings,
-#              governance), leaving the mcp block as it is. Manual only, never
-#              called from bootstrap; live-only providers are reported, not
-#              added (their keyEnv cannot be invented), and display-only UI
-#              prefs (theme, tray, currency) are not tracked at all
+#              governance), writing each key back to its source file (overlay
+#              keys -> overlay, inherited -> base) and leaving the mcp block as
+#              it is. Manual only, never called from bootstrap; live-only
+#              providers are reported, not added (their keyEnv cannot be
+#              invented), and display-only UI prefs (theme, tray, currency) are
+#              not tracked at all
 #   -n --promote  print the promote diff, write nothing
 # Exit: 0 converged, 1 drift (dry run) or an error, 2 bad argument. No `magpie`
 # on PATH is a bootstrap-safe no-op (message, exit 0).
@@ -84,14 +100,14 @@
 # The decisions and the CLI driving, kept as a helper with explicit paths so
 # check.sh can exercise it against throwaway files and a stub `magpie` prepended
 # to PATH instead of the real config dir. argv: template, dry (1/0), promote
-# (1/0). The live
+# (1/0), overlay path ("" for none). The live
 # file lives in magpie's own data dir, asked of the CLI once via `magpie data`
 # (so a magpie resolving elsewhere — WSL interop — still points at the right
 # file), and the repo holding secrets/ is derived from the template path.
-function __magpie_apply --argument-names template_path dry_flag promote_flag
+function __magpie_apply --argument-names template_path dry_flag promote_flag overlay_path
     set -l py 'import json, os, re, shutil, subprocess, sys, tempfile
 
-template_path, dry_flag, promote_flag = sys.argv[1:4]
+template_path, dry_flag, promote_flag, overlay_path = (list(sys.argv[1:5]) + ["", "", "", ""])[:4]
 DRY = dry_flag == "1"
 PROMOTE = promote_flag == "1"
 SQ, DQ, BS = chr(39), chr(34), chr(92)
@@ -114,7 +130,9 @@ def find_repo(path):
         return tp[:-len(tail)]
     return os.environ.get("DOTFILES") or os.path.join(os.path.expanduser("~"), "dotfiles")
 
-secrets_path = os.path.join(find_repo(template_path), "secrets", "env.fish")
+repo = find_repo(template_path)
+secrets_path = os.path.join(repo, "secrets", "env.fish")
+base_path = template_path
 
 def load_json(path, what):
     try:
@@ -132,10 +150,33 @@ def load_json(path, what):
         die("the " + what + " " + path + " is not valid JSON (line "
             + str(exc.lineno) + ", col " + str(exc.colno) + ")")
 
-template = load_json(template_path, "template")
+template = load_json(base_path, "template")
 if not isinstance(template, dict):
-    die("the template " + template_path + " is JSON but not an object"
+    die("the template " + base_path + " is JSON but not an object"
         + " — fix it in the repo and re-run (the template is the intent, so it is never guessed at)")
+ALLOWED_TOP_KEYS = ("providers", "groups", "settings", "governance", "mcp")
+
+def check_top_keys(obj, path, what):
+    extra = sorted(k for k in obj if k not in ALLOWED_TOP_KEYS)
+    if extra:
+        die("the " + what + " " + path + " has unsupported top-level key(s): "
+            + ", ".join(extra) + " (want only: " + ", ".join(ALLOWED_TOP_KEYS) + ")")
+
+check_top_keys(template, base_path, "template")
+base_template = template
+overlay = None
+sources = {k: base_path for k in ALLOWED_TOP_KEYS}
+if overlay_path and os.path.exists(overlay_path):
+    overlay = load_json(overlay_path, "host overlay")
+    if not isinstance(overlay, dict):
+        die("the host overlay " + overlay_path + " is JSON but not an object")
+    check_top_keys(overlay, overlay_path, "host overlay")
+    for k in overlay:
+        sources[k] = overlay_path
+    merged = dict(template)
+    merged.update(overlay)
+    template = merged
+template_path = base_path if overlay is None else base_path + " (merged with " + overlay_path + ")"
 providers = template.get("providers")
 if not isinstance(providers, list):
     die("the template " + template_path + " has no `providers` list"
@@ -618,12 +659,33 @@ if PROMOTE:
         print("magpie-apply: converged — the template already matches live magpie state ("
               + template_path + ")")
         sys.exit(0)
+    # Route each emitted key back to the file it was sourced from: overlay-declared
+    # keys belong to the overlay file, inherited keys to the base template.
+    updates = {}
+    for key, val in new.items():
+        src = sources.get(key, base_path)
+        updates.setdefault(src, {})[key] = val
+    file_objs = {base_path: dict(base_template)}
+    if overlay is not None:
+        file_objs[overlay_path] = dict(overlay)
+    writes = {}
+    for src, upd in updates.items():
+        old_obj = file_objs.get(src, {})
+        merged_obj = dict(old_obj)
+        merged_obj.update(upd)
+        new_obj = {k: merged_obj[k] for k in ALLOWED_TOP_KEYS if k in merged_obj}
+        if new_obj != old_obj:
+            writes[src] = new_obj
     if DRY:
-        print("magpie-apply: --promote --dry-run — template left untouched (" + template_path + ")")
+        touched = ", ".join(sorted(updates))
+        print("magpie-apply: --promote --dry-run — template left untouched (" + touched + ")")
         sys.exit(1)
-    write_atomic(template_path, json.dumps(new, indent=2, ensure_ascii=False) + "\n")
-    print("magpie-apply: promoted live magpie state into " + template_path
-          + " — review with: git -C " + find_repo(template_path) + " diff base/magpie/desired.json")
+    for path, obj in writes.items():
+        write_atomic(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
+    written = ", ".join(writes) if writes else "no files changed"
+    rels = " ".join(os.path.relpath(p, repo) for p in writes)
+    print("magpie-apply: promoted live magpie state into " + written
+          + " — review with: git -C " + repo + " diff " + rels)
     sys.exit(0)
 
 # Preflight group creation before any mutating call: magpie derives a new
@@ -653,19 +715,20 @@ for entry in providers:
         rec = {}
     if rec is None:
         key = resolve_key(entry)
-        add_what = "provider add " + entry["preset"] + (" <key>" if key else "")
+        add_what = ("provider add " + entry["preset"] + (" <key>" if key else "")
+                    + " id=" + pid)
         rc, out, err = magpie(["provider", "add", entry["preset"]]
-                              + ([key] if key else []), key=key)
+                              + ([key] if key else []) + ["id=" + pid], key=key)
         if rc != 0:
             failed(add_what, rc, err)
         live = index(read_live())
         if pid not in live:
-            # shortcut: preset adds pick the id themselves; apply only verifies and
-            # stops. Upgrade to a rename step if magpie ever gains a provider
-            # rename/reorder command.
+            # magpie honors id= (0.1.6814 measured), but apply still verifies the
+            # declared id landed and stops with what the live file has, rather than
+            # guessing or renaming. Upgrade to a rename step if magpie ever drops id=.
             have = ", ".join(sorted(i for i in live if i)) or "no providers"
             die(pid + " is still absent after `magpie " + add_what
-                + "` — magpie chose the id itself, so the live file now has: " + have
+                + "` — magpie did not create the declared id; the live file now has: " + have
                 + "; rename the provider or the template id by hand")
         report(pid + " added")
         changed = True
@@ -821,10 +884,10 @@ if DRY:
     sys.exit(1)
 sys.exit(0)
 '
-    command python3 -c "$py" "$template_path" "$dry_flag" "$promote_flag"
+    command python3 -c "$py" "$template_path" "$dry_flag" "$promote_flag" "$overlay_path"
 end
 
-function magpie-apply --description 'Apply the tracked magpie template (providers, groups, settings, governance, mcp) to live magpie state, or promote live edits back'
+function magpie-apply --description 'Apply the tracked magpie template plus host overlay (providers, groups, settings, governance, mcp) to live magpie state, or promote live edits back'
     set -l dry 0
     set -l promote 0
     for arg in $argv
@@ -845,6 +908,9 @@ function magpie-apply --description 'Apply the tracked magpie template (provider
     set -l repo "$HOME/dotfiles"
     set -q DOTFILES; and test -n "$DOTFILES"; and set repo "$DOTFILES"
     set -l template "$repo/base/magpie/desired.json"
+    set -l host (command hostname -s | command tr '[:upper:]' '[:lower:]')
+    set -q MAGPIE_APPLY_HOST; and test -n "$MAGPIE_APPLY_HOST"; and set host "$MAGPIE_APPLY_HOST"
+    set -l overlay "$repo/hosts/$host/magpie.desired.json"
 
     if not command -q magpie
         echo 'magpie-apply: magpie not installed — skipping'
@@ -861,5 +927,5 @@ function magpie-apply --description 'Apply the tracked magpie template (provider
         return 1
     end
 
-    __magpie_apply "$template" "$dry" "$promote"
+    __magpie_apply "$template" "$dry" "$promote" "$overlay"
 end

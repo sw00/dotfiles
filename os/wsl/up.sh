@@ -261,6 +261,28 @@ else
     warn "no komorebi config found -- skipping"
 fi
 
+# ── Paseo (Windows desktop settings) ─────────────────────────────────────────
+# The Windows app is a GUI client for the WSL daemon (os/wsl/paseo, listening on
+# 127.0.0.1:6768). Its app settings are file-backed at
+# %APPDATA%\Paseo\desktop-settings.json; pushing before first launch sets
+# manageBuiltInDaemon=false so no Windows-side daemon starts on port 6767. The
+# host registry (which daemon to connect to) is Chromium localStorage, not
+# file-backed — add localhost:6768 once in Settings -> Hosts (docs/GOTCHAS.md).
+PASEO_DSK_SRC="$WINDOWS_SRC/paseo/desktop-settings.json"
+PASEO_DSK_WIN="$WIN_APPDATA/Paseo/desktop-settings.json"
+if [[ -f "$PASEO_DSK_SRC" ]]; then
+    mkdir -p "$WIN_APPDATA/Paseo"
+    if cmp -s "$PASEO_DSK_SRC" "$PASEO_DSK_WIN"; then
+        log "paseo desktop settings unchanged"
+    else
+        if tasklist.exe 2>/dev/null | grep -i 'Paseo.exe' >/dev/null; then
+            warn "Paseo is running — an app exit or Settings change may rewrite desktop-settings.json"
+        fi
+        cp -f "$PASEO_DSK_SRC" "$PASEO_DSK_WIN"
+        log "installing Paseo desktop settings → $PASEO_DSK_WIN"
+    fi
+fi
+
 # ── VSCodium ──────────────────────────────────────────────────────────────────
 VSCODIUM_SRC="$WINDOWS_SRC/vscodium"
 VSCODIUM_WIN="$WIN_APPDATA/VSCodium/User"
