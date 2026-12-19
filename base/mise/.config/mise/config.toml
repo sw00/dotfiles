@@ -130,7 +130,7 @@ os = ["linux"]
 # name. (mise removed the `ubi` backend in 2026.11.14+, which made this entry, and
 # every `mise install`, fail with "the ubi backend was removed from mise".)
 [tools."github:MichaelKinsy/PiG"]
-version = "0.9.0"
+version = "0.9.5"
 
 # nono is the kernel FS boundary admitted under §8 on 2026-11-21 (docs/AGENT-SAFETY.md).
 # The registry's `github:` backend owns nono: mise dropped the ubi backend it was
