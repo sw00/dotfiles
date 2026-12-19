@@ -21,6 +21,15 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   lighter. Trigger: the next time a value-taking flag is added, or a publish shape is
   missed.
 
+## Open — agent harness
+
+- [ ] **`pi-smoke` pass owed after the 2026-12-19 harness move** (PiG 0.9.0 → 0.9.5,
+  embedded pi 1.7.0 → 1.9.0; upstream pi 1.4.0 → 1.10.0). `agents-update` returned 1
+  naming the eval; the prompt did not move, only the harness. Run `bash pi-smoke.sh 5
+  /tmp/pi-smoke-after` and compare/record against the 2026-12-09 row in
+  `docs/PROMPT-EVAL.md` (ask before spending the runs). Trigger: before quoting
+  prompt-eval numbers for the current harness, or on the next harness change.
+
 ## Open — models: one catalog row, one quota drill
 
 - [ ] **Quota exhaustion is still undrilled on the live subscriptions.** Gateway-level failover

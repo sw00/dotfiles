@@ -467,10 +467,10 @@ MCP servers' (Grafana, Linear) tokens, all confirmed rotated 2026-12-14.
 ## 6. Harness, no lock-in, rollback
 
 PiG (`MichaelKinsy/PiG`) is the intended default `pi`, set with `pi-use pig`.
-**That flip has not been executed**: measured 2026-11-16, `pi-use` reports
-`variant: bolt` with `~/.local/bin/pi -> pi-bolt`. It is a separate, deliberate step
-— `ensure_variant_default` (`bootstrap.sh:730`, called at `:1166`) converges only the
-*unrecorded* case and points it at pi-bolt — not part of the safety change itself.
+The flip is a deliberate per-host step — `ensure_variant_default` converges only the
+*unrecorded* case and points it at pi-bolt, and `ensure_pi` leaves a recorded `pig`
+choice alone — so the choice lives in `~/.pi/agent/pi-variant`; x13yg2 flipped on
+2026-12-19.
 Upstream pi stays installed: it is the rollback binary and the source of the
 subagent example (`extensions/subagent/index.ts` resolves the running release when
 `process.argv[1]` names it, else the managed install's `current-version`).
@@ -480,11 +480,9 @@ makes PiG use `~/.pi/agent` and the project `.pi/`, with pi's settings, auth and
 session formats and its lock protocol. The `pi-pig` launcher that `pi-use pig` links
 exports it at each exec of `pi` — so bash, cron, launchd and Paseo launches get it too —
 and `conf.d/pig.fish` keeps exporting it for interactive shells. It is never in settings. `~/.pig` is PiG's SDK and Piglet cache only: never stow it, merge it or
-"deduplicate" it. If `~/.pig/agent` exists, PiG ran unshared. The probe residue
-currently on this host moves to `~/.pig-agent-unshared-20261116` *before* the
-`check.sh` assertion lands — asserting first would fail a green host. (UNVERIFIED
-that a shared-mode session never creates `~/.pig/agent`; watching one session
-settles it, and if it does create the dir the assertion narrows to `settings.json`.)
+"deduplicate" it. If `~/.pig/agent` exists, PiG ran unshared: move it aside
+(`~/.pig-agent-unshared-<date>`) rather than merging it; `check.sh` fails while it
+exists.
 
 This repo ships only pi-API extensions plus npm packages declared in pi settings,
 and no PiG-only feature is used. Rollback is `pi-use pi` (or `pi-use bolt`): one
@@ -523,7 +521,7 @@ or the `upstream pi:` line.
 
 | Dep | Role | Pin | Updated by |
 |---|---|---|---|
-| PiG | intended default harness (flip **not executed**, §6) | exact, `github:` (`0.9.5`, `base/mise/.config/mise/config.toml:132-133`) | `agents-update` (`mise upgrade --bump`) |
+| PiG | intended default harness (§6) | exact, `github:` (`0.9.5`, `base/mise/.config/mise/config.toml:132-133`) | `agents-update` (`mise upgrade --bump`) |
 | pi (upstream) | rollback + subagent example | self-managed | `agents-update` |
 | pi-bolt | second rollback (decision C2) | self-managed | `agents-update` |
 | node 22 (≥22.13) | runs TS extensions and L3 | mise `"22"` | mise |
