@@ -128,7 +128,7 @@ else:
 # catches a hard error that never reaches the retry machinery — the class this
 # classifier was first written without.
 run_is_valid() {
-  grep -F '"type":"auto_retry_end"' "$1" 2>/dev/null | grep -qF '"success":false' && return 1
+  grep -qF '"success":false' <<<"$(grep -F '"type":"auto_retry_end"' "$1" 2>/dev/null)" && return 1
   local last
   last=$(grep -h '^{"type":"message_end"' "$1" 2>/dev/null | grep -F '"role":"assistant"' | tail -1)
   [ -n "$last" ] || return 1

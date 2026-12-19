@@ -316,7 +316,7 @@ ensure_nerd_font() {
     # Install CaskaydiaCove Nerd Font Mono — the font used in alacritty and VSCodium.
     # macOS: handled by Brewfile-base cask. Windows/WSL: handled by up.sh.
     # This function is for native Linux only.
-    if fc-list 2>/dev/null | grep -qi 'CaskaydiaCove'; then
+    if grep -qi 'CaskaydiaCove' <<<"$(fc-list 2>/dev/null)"; then
         log "CaskaydiaCove Nerd Font already installed"
         return 0
     fi
@@ -396,7 +396,7 @@ migrate_app_trim() {
     # has to be matched as a whole whitespace-delimited field — a line-anchored
     # pattern silently never matches, which is how this migration first shipped
     # as a no-op.
-    if command -v mas >/dev/null 2>&1 && mas list 2>/dev/null | grep -qE '(^|[[:space:]])310633997([[:space:]]|$)'; then
+    if command -v mas >/dev/null 2>&1 && grep -qE '(^|[[:space:]])310633997([[:space:]]|$)' <<<"$(mas list 2>/dev/null)"; then
         log "uninstalling superseded WhatsApp Messenger (mas 310633997)"
         mas uninstall 310633997 || warn "could not uninstall WhatsApp — remove it manually"
     fi
@@ -644,7 +644,7 @@ ensure_magpie_autostart() {
     fi
     # status exits 0 even when the service is stopped, so key off its output.
     status="$(magpie daemon status 2>&1 || true)"
-    if printf '%s' "$status" | grep -qi 'stopped'; then
+    if grep -qi 'stopped' <<<"$status"; then
         if ! magpie daemon start; then
             warn "magpie daemon: start failed — run 'magpie daemon start' by hand"
         fi
@@ -696,7 +696,7 @@ migrate_flameshot_tap_cask() {
     # old cask first. Config under ~/.config/flameshot is untouched: no --zap.
     # Delete this function (and its tombstone in check.sh) once no machine
     # carries the old cask.
-    if brew list --cask 2>/dev/null | grep -qx 'flameshot'; then
+    if grep -qx 'flameshot' <<<"$(brew list --cask 2>/dev/null)"; then
         log "migrating: removing the old homebrew/cask flameshot (superseded by the tap cask)"
         brew uninstall --cask flameshot || warn "could not remove the old flameshot cask"
     fi
@@ -711,7 +711,7 @@ ensure_flameshot_quarantine() {
     # NOT strip it (measured 2026-11-13, Homebrew 7.0.14), so strip it here.
     local app="/Applications/Flameshot.app"
     [[ -d "$app" ]] || return 0
-    if xattr "$app" 2>/dev/null | grep -qx 'com.apple.quarantine'; then
+    if grep -qx 'com.apple.quarantine' <<<"$(xattr "$app" 2>/dev/null)"; then
         log "stripping com.apple.quarantine from Flameshot.app (unnotarized build)"
         xattr -dr com.apple.quarantine "$app" || warn "could not strip quarantine from $app"
     fi

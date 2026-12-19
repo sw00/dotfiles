@@ -603,7 +603,8 @@ check_full "bootstrap: _prune_dangling_stow_links removes links whose target dir
     log() { :; }; warn() { :; }
     . "$fn"
     HOME="$tmp/home"; DOTFILES="$tmp/repo"
-    export HOME DOTFILES
+    PATH="${_MISE_REAL_BINS:+$_MISE_REAL_BINS:}$PATH"
+    export HOME DOTFILES PATH
     mkdir -p "$HOME/.config" "$DOTFILES/base"
     ln -s "../../repo/base/gone-dir/x.fish" "$HOME/.config/stale-dir.fish"
     ln -s "../../repo/base/gone-file.fish" "$HOME/.config/stale-file.fish"

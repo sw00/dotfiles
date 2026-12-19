@@ -53,9 +53,9 @@ if [[ -f "$WINGET_LIST" ]] && command -v winget.exe >/dev/null 2>&1; then
             $winget_extra_flags 2>&1) || rc=$?
         if [[ $rc -eq 0 ]]; then
             installed+=("$pkg_id")
-        elif echo "$out" | grep -qi 'already installed'; then
+        elif grep -qi 'already installed' <<<"$out"; then
             installed+=("$pkg_id")
-        elif echo "$out" | grep -qiE 'no applicable|not found|no package found'; then
+        elif grep -qiE 'no applicable|not found|no package found' <<<"$out"; then
             notfound+=("$pkg_id")
         else
             failed+=("$pkg_id")
@@ -449,14 +449,14 @@ if [[ -r "$HOME/.ssh/id_rsa" ]]; then
     if [[ -d "$SSH_WIN/config.d" ]] && [[ -n "$(ls -A "$SSH_WIN/config.d")" ]]; then
         # cp -rn (no-clobber) into a shared dir: a same-day re-run must not
         # replace the hand-edited original it already rescued with the copy this
-        # script installed on the previous run. -r not -a: DrvFS does not keep
-        # ownership/xattrs, and the adjacent copies use -r for the same reason.
+        # script installed on the previous run. -R not -a: DrvFS does not keep
+        # ownership/xattrs, and the adjacent copies use -R for the same reason.
         mkdir -p "$SSH_BAK"
-        cp -rn "$SSH_WIN/config.d/." "$SSH_BAK/"
+        cp -Rn "$SSH_WIN/config.d/." "$SSH_BAK/"
         log "kept previous Windows ssh config.d → $SSH_BAK (existing files left alone)"
     fi
     rm -rf "$SSH_WIN/config.d"
-    cp -r "$DOTFILES/base/ssh/.ssh/config.d" "$SSH_WIN/config.d"
+    cp -R "$DOTFILES/base/ssh/.ssh/config.d" "$SSH_WIN/config.d"
     # -L follows the secrets/*_rsa symlinks into dotfiles/secrets (git-crypt).
     for k in id_rsa id_rsa.pub known_hosts \
              dokku_rsa lan_rsa uwu_rsa x_rsa \
