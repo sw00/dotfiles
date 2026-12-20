@@ -21,6 +21,15 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   lighter. Trigger: the next time a value-taking flag is added, or a publish shape is
   missed.
 
+## Open — Paseo on Windows (x13yg2)
+
+- [ ] **Windows Paseo GUI still needs the one-time host add to the WSL daemon.** The
+  host registry is Chromium localStorage (`@paseo:daemon-registry`), so `up.sh`
+  cannot ship it; `desktop-settings.json` already disables the built-in Windows
+  daemon. Trigger: first launch of Paseo on x13yg2 (or an empty host list) —
+  Settings → Hosts → Add host → Direct connection → `localhost` / `6768`, no SSL;
+  contract and verification in `docs/GOTCHAS.md` (Paseo on WSL).
+
 ## Open — agent harness
 
 - [ ] **`pi-smoke` pass owed after the 2026-12-19 harness move** (PiG 0.9.0 → 0.9.5,
