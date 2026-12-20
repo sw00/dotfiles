@@ -1,4 +1,0 @@
-[wsl2]
-memory=10GB     # 16GB physical; leaves ~6GB for Windows 11 + Brave + VSCodium
-processors=8    # 4 cores / 8 logical; WSL can use all (Windows scheduler handles it)
-swap=4GB

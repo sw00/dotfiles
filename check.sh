@@ -353,8 +353,8 @@ section "Stow integrity — Linux stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/linux: alacritty" \
-    "$DOTFILES/os/linux" alacritty
+check_stow "os/linux: alacritty paseo" \
+    "$DOTFILES/os/linux" alacritty paseo
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -373,14 +373,16 @@ check_stow "hosts/mbpm3: alacritty brew key_remap mise aerospace paseo" \
     "$DOTFILES/hosts/mbpm3" alacritty brew key_remap mise aerospace paseo
 stow_end
 
-# ── WSL stack: base → os/linux → os/wsl ───
+# ── WSL stack: base → os/linux (paseo) → os/wsl ───
 # os/wsl/windows/ holds content for the Windows side (pushed by up.sh, not stowed).
-# Stow packages are listed explicitly in bootstrap.sh (git, gnupg, alacritty, paseo).
+# Stow packages are listed explicitly in bootstrap.sh: os/wsl git gnupg alacritty,
+# plus os/linux paseo (generic Linux daemon config + systemd unit).
 section "Stow integrity — WSL stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk paseo
-check_stow "os/wsl: git gnupg alacritty paseo" "$DOTFILES/os/wsl" git gnupg alacritty paseo
+check_stow "os/wsl: git gnupg alacritty" "$DOTFILES/os/wsl" git gnupg alacritty
+check_stow "os/linux (WSL layer): paseo" "$DOTFILES/os/linux" paseo
 stow_end
 
 check "os/wsl/up.sh exists" \
@@ -401,8 +403,10 @@ check "os/wsl/windows/wsl.conf exists" \
 check_has "bootstrap: WSL calls os/wsl/up.sh" \
     'os/wsl/up.sh' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty paseo)" \
-    'stow_dir.*os/wsl.*git gnupg alacritty paseo' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty)" \
+    'stow_dir.*os/wsl.*git gnupg alacritty' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: WSL stows paseo from os/linux" \
+    'stow_dir.*os/linux.*paseo' "$DOTFILES/bootstrap.sh"
 # The update path on every machine is "run bootstrap": so it must RESTOW (a file
 # added to a package is otherwise never linked) and dry-run first (an existing target
 # is then reported instead of leaving a half-applied layer). Both were load-bearing
@@ -415,10 +419,8 @@ check_has "bootstrap: dry-runs stow to catch conflicts before touching \$HOME" \
 # WSL host dirs hold only bare files (.wslconfig). Stow packages for the WSL
 # platform live in os/wsl (alacritty); Windows-side app configs live in
 # os/wsl/windows (komorebi, pushed by up.sh).
-for wsl_host in x13yg2 x1eg2; do
-    check "hosts/$wsl_host: no stow packages (WSL platform configs live in os/wsl)" \
-        bash -c "! find '$DOTFILES/hosts/$wsl_host' -mindepth 1 -maxdepth 1 -type d | grep -q ."
-done
+check "hosts/x1eg2: no stow packages (WSL platform configs live in os/wsl)" \
+    bash -c "! find '$DOTFILES/hosts/x1eg2' -mindepth 1 -maxdepth 1 -type d | grep -q ."
 
 
 # =============================================================================
@@ -726,7 +728,7 @@ check "win-git: .gitconfig exists and is parseable" \
     git config --file "$WIN_GITCFG" -l
 check_has \
     'win-git: user.signingkey matches base (GPG key parity)' \
-    'signingkey = 0x69EABBAB2FFE0374' \
+    'signingkey = 0xC5DD84D8355A209D' \
     "$WIN_GITCFG"
 check_has \
     'win-git: commit.gpgSign = true (parity with base)' \
@@ -764,6 +766,11 @@ check_has \
     'winget.txt: Gpg4win present (Windows-side GPG GUI for commit signing)' \
     'GnuPG.Gpg4win' \
     "$DOTFILES/os/wsl/windows/winget.txt"
+
+# SSH private keys are per-device: the repo ships ~/.ssh/config.d only. The old
+# secrets/ssh/ tree was defunct and removed — keep key material out of the repo.
+check "ssh: no private key tree tracked in the repo" \
+    test ! -e "$DOTFILES/secrets/ssh"
 
 # SSH config must not contain duplicate Host stanzas
 check "ssh/config.d/lan.conf: no duplicate Host entries" bash -c "
@@ -817,9 +824,6 @@ check "komorebi: default config exists in os/wsl/windows" \
 
 check "komorebi: default config is valid JSON" \
     python3 -m json.tool "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-check "x13yg2: .wslconfig exists" \
-    test -f "$DOTFILES/hosts/x13yg2/.wslconfig"
 
 check "x1eg2: .wslconfig exists" \
     test -f "$DOTFILES/hosts/x1eg2/.wslconfig"
@@ -1681,7 +1685,7 @@ for _pkg in stow git git-crypt gnupg pinentry-mac fish; do
 done
 
 # Set 3: system CLI common to all platforms (cf. ensure_system_tools).
-for _pkg in wireguard-tools pstree mosh; do
+for _pkg in wireguard-tools pstree mosh ffmpeg; do
     check_has "Brewfile-base: $_pkg present (parity with ensure_system_tools)" \
         "brew \"$_pkg\"" "$BREW_BASE"
 done
@@ -4714,6 +4718,30 @@ check_not "mise: pi is NOT mise-managed (managed install owns it)" \
 check_has "bootstrap: ensure_pi defined" \
     '^ensure_pi\(\)' "$DOTFILES/bootstrap.sh"
 
+check_has "bootstrap: ensure_magpie defined" \
+    '^ensure_magpie\(\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: ensure_magpie runs the upstream installer" \
+    'usemagpie\.ai/install\.sh' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: _ensure_third_party_apt_repos defined (tailscale)" \
+    '^_ensure_third_party_apt_repos\(\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: linux wanted carries ffmpeg, docker, tailscale" \
+    'wanted\+=\(alacritty docker tailscale\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: ensure_vscodium_linux defined (flathub on native Linux)" \
+    '^ensure_vscodium_linux\(\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: vscodium installs from flathub (com.vscodium.codium)" \
+    'flatpak install.*com\.vscodium\.codium' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: graphviz and wireguard-tools wanted by command (dot/wg)" \
+    'wanted=\(stow git-crypt fish tig dot pstree mosh wg' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: apt:docker maps to the docker.io package" \
+    'apt:docker).*docker\.io' "$DOTFILES/bootstrap.sh"
+
 check_has "bootstrap: ensure_pi runs the pi managed installer" \
     'pi\.dev/install\.sh' "$DOTFILES/bootstrap.sh"
 
@@ -4748,6 +4776,19 @@ if command -v pi >/dev/null 2>&1; then
 
     check "pi: launcher exports PI_MANAGED_INSTALL_ROOT (self-update path)" \
         grep -q 'PI_MANAGED_INSTALL_ROOT' "$HOME/.pi/agent/bin/pi"
+
+    # A live settings file whose default provider is magpie needs a magpie binary
+    # on PATH; without it every new pi session fails at its first request. Host-level
+    # only (CI has no ~/.pi), and skipped when the live file routes elsewhere.
+    if [ -f "$HOME/.pi/agent/settings.json" ]; then
+        check "pi: live defaultProvider magpie has a magpie binary on PATH" \
+            python3 -c '
+import json, shutil, sys
+s = json.load(open(sys.argv[1]))
+if s.get("defaultProvider") == "magpie" and not shutil.which("magpie"):
+    sys.exit("live settings default to magpie but no magpie is on PATH (pi sessions will fail)")
+' "$HOME/.pi/agent/settings.json"
+    fi
 else
     _skip "pi: managed install (PATH resolution, marker, launcher)" \
         "pi not installed on this machine"
@@ -5056,11 +5097,12 @@ EOS
     fi
 
     if [ -e "$HOME/.local/bin/pi-bolt" ]; then
-        # Two supported shapes: the curl installer's release tree (which is what
+        # Three supported shapes: the curl installer's release tree (which is what
         # `pi update --self` rewrites in place and what ships version-matched
-        # examples) and npm's launcher, which needs its sibling install.sh.
-        check "pi-bolt: recognised install shape (release tree or npm launcher)" \
-            bash -c 'r=$(readlink -f "$HOME/.local/bin/pi-bolt"); [[ -x "$r" ]] && [[ -f "${r%/*}/../install.sh" || -f "${r%/*}/examples/extensions/subagent/index.ts" ]]'
+        # examples), npm's launcher, which needs its sibling install.sh, and a
+        # `.start` wrapper script that execs the release tree beside itself.
+        check "pi-bolt: recognised install shape (release tree, npm launcher or .start wrapper)" \
+            bash -c 'r=$(readlink -f "$HOME/.local/bin/pi-bolt"); [[ -x "$r" ]] && [[ -f "${r%/*}/../install.sh" || -f "${r%/*}/examples/extensions/subagent/index.ts" || -f "${r%.start}/examples/extensions/subagent/index.ts" ]]'
     fi
 fi
 
@@ -5137,9 +5179,10 @@ fi
 # ── Paseo ──────────────────────────────────────────────────────────────────
 # macOS: Paseo Desktop bundles its own daemon and CLI (self-updating), so the
 # repo owns only the host daemon config (hosts/mbpm3) plus desktop settings
-# (os/macos). WSL: the CLI/daemon comes from mise (npm:@getpaseo/cli, linux), the
-# daemon config + systemd --user unit are stowed from os/wsl/paseo, and the
-# Windows desktop settings are pushed by os/wsl/up.sh. The daemon reads its
+# (os/macos). Linux/WSL: the CLI/daemon comes from mise (npm:@getpaseo/cli,
+# linux), the daemon config + systemd --user unit are stowed from os/linux/paseo
+# (WSL stows the same package), and the Windows desktop settings are pushed by
+# os/wsl/up.sh. The daemon reads its
 # intent from config.json (listen, hostnames, providers, profiles) and writes
 # back only on explicit edits (`paseo daemon config set` / app Settings panes).
 section "Paseo (daemon config + desktop settings)"
@@ -5280,45 +5323,46 @@ check "paseo: only config.json is tracked from ~/.paseo" \
     bash -c 'test "$(git -C "$1" ls-files hosts/mbpm3/paseo)" = "hosts/mbpm3/paseo/.paseo/config.json"' \
     _ "$DOTFILES"
 
-# WSL package: daemon config + systemd --user unit in one os/wsl/paseo stow
-# package. The WSL daemon listens on loopback 127.0.0.1:6768; the Windows desktop
-# app connects over WSL2 localhost forwarding (relay off, no plugins).
-_PASEO_WSL_CFG="$DOTFILES/os/wsl/paseo/.paseo/config.json"
-_PASEO_WSL_UNIT="$DOTFILES/os/wsl/paseo/.config/systemd/user/paseo.service"
-check "paseo (WSL): daemon config ships in os/wsl/paseo" \
-    test -f "$_PASEO_WSL_CFG"
-_check_paseo_common "paseo (WSL):" "$_PASEO_WSL_CFG" "/home/sett/bin/paseo-agent-env"
-check "paseo (WSL): daemon listens only on 127.0.0.1:6768" \
+# Linux package (stowed by native Linux and by WSL): daemon config + systemd
+# --user unit in one os/linux/paseo stow package. The daemon listens on loopback
+# 127.0.0.1:6768 (relay off, no plugins); a WSL host's Windows desktop app
+# connects over WSL2 localhost forwarding, a native Linux host over loopback.
+_PASEO_LINUX_CFG="$DOTFILES/os/linux/paseo/.paseo/config.json"
+_PASEO_LINUX_UNIT="$DOTFILES/os/linux/paseo/.config/systemd/user/paseo.service"
+check "paseo (Linux): daemon config ships in os/linux/paseo" \
+    test -f "$_PASEO_LINUX_CFG"
+_check_paseo_common "paseo (Linux):" "$_PASEO_LINUX_CFG" "/home/sett/bin/paseo-agent-env"
+check "paseo (Linux): daemon listens only on 127.0.0.1:6768" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if d.get("listen") != "127.0.0.1:6768":
-    sys.exit("WSL daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): relay is disabled" \
+    sys.exit("Linux daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
+' "$_PASEO_LINUX_CFG"
+check "paseo (Linux): relay is disabled" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if (d.get("relay") or {}).get("enabled") is not False:
-    sys.exit("WSL daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): no plugins block ships in the WSL daemon config" \
+    sys.exit("Linux daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_LINUX_CFG"
+check "paseo (Linux): no plugins block ships in the Linux daemon config" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
 if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
-    sys.exit("WSL config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): systemd --user unit exists and starts the mise paseo daemon" \
-    test -f "$_PASEO_WSL_UNIT"
-check_has "paseo (WSL): unit runs 'paseo daemon run --home %h/.paseo' via the mise shim" \
-    '^ExecStart=%h/.local/share/mise/shims/paseo daemon run --home %h/\.paseo$' "$_PASEO_WSL_UNIT"
-check_has "paseo (WSL): unit is Type=simple with Restart=on-failure" \
-    '^Restart=on-failure$' "$_PASEO_WSL_UNIT"
-check_has "paseo (WSL): unit installs into default.target" \
-    '^WantedBy=default\.target$' "$_PASEO_WSL_UNIT"
-check "paseo (WSL): only config.json and the systemd unit are tracked from os/wsl/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/paseo | sort)" = "$(printf "%s\n%s" "os/wsl/paseo/.config/systemd/user/paseo.service" "os/wsl/paseo/.paseo/config.json")"' \
+    sys.exit("Linux config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
+' "$_PASEO_LINUX_CFG"
+check "paseo (Linux): systemd --user unit exists and starts the mise paseo daemon" \
+    test -f "$_PASEO_LINUX_UNIT"
+check_has "paseo (Linux): unit runs 'paseo daemon run --home %h/.paseo' via the mise shim" \
+    '^ExecStart=%h/.local/share/mise/shims/paseo daemon run --home %h/\.paseo$' "$_PASEO_LINUX_UNIT"
+check_has "paseo (Linux): unit is Type=simple with Restart=on-failure" \
+    '^Restart=on-failure$' "$_PASEO_LINUX_UNIT"
+check_has "paseo (Linux): unit installs into default.target" \
+    '^WantedBy=default\.target$' "$_PASEO_LINUX_UNIT"
+check "paseo (Linux): only config.json and the systemd unit are tracked from os/linux/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/linux/paseo | sort)" = "$(printf "%s\n%s" "os/linux/paseo/.config/systemd/user/paseo.service" "os/linux/paseo/.paseo/config.json")"' \
     _ "$DOTFILES"
 
 # Desktop-app settings (releaseChannel, notification sound, daemon
@@ -5436,9 +5480,11 @@ check "paseo: the app's own install (skills, ~/.local/bin/paseo) is not tracked"
 # without an error — catch that here. Absent on CI, hence the skip.
 if [[ -e "$HOME/.paseo/config.json" || -L "$HOME/.paseo/config.json" ]]; then
     if grep -qi microsoft /proc/version 2>/dev/null; then
-        _PASEO_LIVE_TRACKED="$DOTFILES/os/wsl/paseo/.paseo/config.json"
-    else
+        _PASEO_LIVE_TRACKED="$DOTFILES/os/linux/paseo/.paseo/config.json"
+    elif [ -e "$DOTFILES/hosts/$HOST/paseo/.paseo/config.json" ]; then
         _PASEO_LIVE_TRACKED="$DOTFILES/hosts/$HOST/paseo/.paseo/config.json"
+    else
+        _PASEO_LIVE_TRACKED="$DOTFILES/os/linux/paseo/.paseo/config.json"
     fi
     check "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
         bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
@@ -5448,20 +5494,20 @@ else
         "no live paseo home on this host (CI)"
 fi
 
-# WSL daemon is owned by the stowed systemd --user unit. Gate on the live WSL
-# pieces so CI and non-Paseo hosts skip instead of failing on absent systemd.
-if grep -qi microsoft /proc/version 2>/dev/null \
-    && command -v systemctl >/dev/null 2>&1 \
+# The Linux daemon (native Linux and WSL alike) is owned by the stowed systemd
+# --user unit. Gate on the live pieces so CI and non-Paseo hosts skip instead of
+# failing on absent systemd.
+if command -v systemctl >/dev/null 2>&1 \
     && [[ -e "$HOME/.config/systemd/user/paseo.service" || -L "$HOME/.config/systemd/user/paseo.service" ]]; then
-    check "paseo (WSL): systemd --user paseo.service is active" \
+    check "paseo (Linux): systemd --user paseo.service is active" \
         bash -c 'XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
             systemctl --user is-active --quiet paseo.service'
-    check "paseo (WSL): live unit is the stow link into os/wsl/paseo" \
+    check "paseo (Linux): live unit is the stow link into os/linux/paseo" \
         bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
-        _ "$HOME/.config/systemd/user/paseo.service" "$_PASEO_WSL_UNIT"
+        _ "$HOME/.config/systemd/user/paseo.service" "$_PASEO_LINUX_UNIT"
 else
-    _skip "paseo (WSL): live systemd unit active and stowed" \
-        "no WSL paseo systemd unit on this host (CI)"
+    _skip "paseo (Linux): live systemd unit active and stowed" \
+        "no paseo systemd unit on this host (CI)"
 fi
 
 # The desktop settings store has no realpath before its rename, so the first
@@ -5623,12 +5669,12 @@ else
     _skip "bootstrap: _ensure_paseo_config backs up differing desktop settings" "stow not installed"
 fi
 
-# WSL uses the os/wsl/paseo pair; the Windows desktop settings are pushed by
-# up.sh, so the macOS desktop-settings pair must be left alone there.
-check_full "bootstrap: _ensure_paseo_config uses os/wsl config on WSL and ignores desktop settings" \
+# Linux and WSL use the os/linux/paseo pair; the Windows desktop settings are
+# pushed by up.sh, so the macOS desktop-settings pair must be left alone there.
+check_full "bootstrap: _ensure_paseo_config uses os/linux config on WSL and ignores desktop settings" \
     bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
-        mkdir -p "$d/dotfiles/os/wsl/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo"
-        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/wsl/paseo/.paseo/config.json"
+        mkdir -p "$d/dotfiles/os/linux/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo"
+        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/linux/paseo/.paseo/config.json"
         printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
         printf "%s" "{\"daemon\": {\"listen\": \"live-wsl\"}}" > "$d/.paseo/config.json"
         printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/Library/Application Support/Paseo/desktop-settings.json"

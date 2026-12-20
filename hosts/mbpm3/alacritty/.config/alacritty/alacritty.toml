@@ -15,20 +15,6 @@ size = 12.0
 decorations    = "full"
 option_as_alt  = "OnlyLeft"  # left Option → Alt in terminal
 
-# ── Keyboard bindings ────────────────────────────────────────────────────────
-# Alt+Enter → CSI-u for pi (follow-up queueing).  macOS Alacritty otherwise
-# sends plain Return when option_as_alt is active, so pi can't see the chord.
-[[keyboard.bindings]]
-key   = "Return"
-mods  = "Alt"
-chars = "\u001b[13;3u"
-
-# Alt+Shift+Enter → fullscreen.  Moved from Alt+Enter to free that chord for pi.
-[[keyboard.bindings]]
-key    = "Return"
-mods   = "Alt | Shift"
-action = "ToggleSimpleFullscreen"
-
 [[hints.enabled]]
 command         = "open"
 hyperlinks      = true

@@ -262,7 +262,7 @@ else
 fi
 
 # ── Paseo (Windows desktop settings) ─────────────────────────────────────────
-# The Windows app is a GUI client for the WSL daemon (os/wsl/paseo, listening on
+# The Windows app is a GUI client for the WSL daemon (os/linux/paseo, listening on
 # 127.0.0.1:6768). Its app settings are file-backed at
 # %APPDATA%\Paseo\desktop-settings.json; pushing before first launch sets
 # manageBuiltInDaemon=false so no Windows-side daemon starts on port 6767. The
@@ -383,7 +383,7 @@ fi
 GPG4WIN_GPG="/mnt/c/Program Files/GnuPG/bin/gpg.exe"
 GPG4WIN_GPGCONF="/mnt/c/Program Files/GnuPG/bin/gpgconf.exe"
 WIN_GNUPG_HOME="$WIN_APPDATA/gnupg"   # Gpg4win default GNUPGHOME
-SIGNKEY="0x69EABBAB2FFE0374"           # subkey that actually signs commits
+SIGNKEY="0xC5DD84D8355A209D"           # subkey that actually signs commits
 PRIMARY_FPR="7B85AE48D79E6449BF47375AB3D46D7D68981502"
 
 if [[ -x "$GPG4WIN_GPG" ]]; then

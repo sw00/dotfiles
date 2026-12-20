@@ -8,7 +8,7 @@
 #   os/linux, os/wsl   terminal.shell, the hint opener, plus the defaults those
 #                      platforms share (font.size, window.decorations)
 #   hosts/<host>       genuine per-machine facts: font.size for the display,
-#                      window.option_as_alt, a keyboard binding
+#                      window.option_as_alt
 # macOS has NO platform layer (there is one macOS host), so hosts/mbpm3 carries
 # the platform facts — terminal.shell, decorations — beside its own. A second
 # macOS host should get os/macos/alacritty FIRST, so the shell chain is written
@@ -75,6 +75,8 @@ duration  = 0          # 0 = visual bell disabled; set >0 to enable
 # only when a value genuinely differs from the built-in defaults.
 
 # ── Keyboard bindings ───────────────────────────────────────────────────────
+# Bindings shared by every host live here; a chord that only one machine needs
+# goes in hosts/<host>.
 # Shift+Enter → distinct CSI-u sequence so tmux and pi can tell it apart
 # from plain Enter (which submits).  Without this, Alacritty sends \r for
 # both, and pi's "shift+enter → newline" default can't fire.
@@ -82,6 +84,20 @@ duration  = 0          # 0 = visual bell disabled; set >0 to enable
 key  = "Return"
 mods = "Shift"
 chars = "\u001b[13;2u"
+
+# Alt+Enter → CSI-u for pi (follow-up queueing).  macOS Alacritty otherwise
+# sends plain Return when option_as_alt is active, so pi can't see the chord;
+# the binding is harmless elsewhere and keeps one chord on every platform.
+[[keyboard.bindings]]
+key   = "Return"
+mods  = "Alt"
+chars = "\u001b[13;3u"
+
+# Alt+Shift+Enter → fullscreen.  Freed Alt+Enter for pi.
+[[keyboard.bindings]]
+key    = "Return"
+mods   = "Alt | Shift"
+action = "ToggleSimpleFullscreen"
 
 # ── URL hints ────────────────────────────────────────────────────────────────
 # Defined per-platform/host because the open command differs:

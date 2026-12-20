@@ -21,15 +21,6 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   lighter. Trigger: the next time a value-taking flag is added, or a publish shape is
   missed.
 
-## Open — Paseo on Windows (x13yg2)
-
-- [ ] **Windows Paseo GUI still needs the one-time host add to the WSL daemon.** The
-  host registry is Chromium localStorage (`@paseo:daemon-registry`), so `up.sh`
-  cannot ship it; `desktop-settings.json` already disables the built-in Windows
-  daemon. Trigger: first launch of Paseo on x13yg2 (or an empty host list) —
-  Settings → Hosts → Add host → Direct connection → `localhost` / `6768`, no SSL;
-  contract and verification in `docs/GOTCHAS.md` (Paseo on WSL).
-
 ## Open — agent harness
 
 - [ ] **`pi-smoke` pass owed after the 2026-12-19 harness move** (PiG 0.9.0 → 0.9.5,
@@ -144,10 +135,9 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   bites. The 7 words of headroom are deliberate, not a squeeze to relieve.
   Dropped 2026-12-14: (a) `--no-context-files` for `worker` spawns.
 - [ ] **etckeeper config cleanup.** `base/git/.gitconfig-etckeeper` (disables
-  GPG signing for `/etc` commits) is only useful on a native Linux host; none
-  exists under `hosts/` today (mbpm3 = macOS, x13yg2/x1eg2 = WSL), and nothing
-  provisions etckeeper (no `bootstrap.sh`, `Brewfile-base` or `os/` entry), so it is
-  dead on every host. Remove it and its stow include in `base/git/.gitconfig`; the
+  GPG signing for `/etc` commits) only fires on a native Linux host (x13yg2 is one
+  now), but nothing provisions etckeeper (no `bootstrap.sh`, `Brewfile-base` or
+  `os/` entry), so nothing installs it. Remove it and its stow include in `base/git/.gitconfig`; the
   `check.sh` tombstone for the includeIf stays (it guards the Windows config).
 - [ ] **git-crypt URL-hint dedup.** The URL-hint regex is copy-pasted across four
   alacritty configs (`base`, `os/wsl`, `os/linux`, `hosts/mbpm3`); move it to a shared

@@ -24,7 +24,7 @@
 [user]
 	email = exec@sett.sh
 	name = Sett Wai
-	signingkey = 0x69EABBAB2FFE0374
+	signingkey = 0xC5DD84D8355A209D
 
 [commit]
 	gpgSign = true

@@ -1,5 +1,5 @@
 [Unit]
-Description=Paseo daemon (WSL)
+Description=Paseo daemon
 Wants=network-online.target
 After=network-online.target
 

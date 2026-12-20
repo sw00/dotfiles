@@ -11,19 +11,20 @@ Configs are applied in three layers, from most general to most specific:
 ```
 base/           → applied on every platform
 os/
-  linux/        → native Linux desktop (alacritty, bash, gnupg)
+  linux/        → native Linux desktop (alacritty, paseo, gnupg)
   macos/        → macOS (bash, brew, gnupg)
   wsl/          → WSL2 Linux side (git, gnupg, alacritty, up.sh)
     windows/    → content pushed to Windows FS (wsl.conf, VSCodium, winget list)
 hosts/
   mbpm3/        → MacBook Pro M3 (alacritty, Brewfile-host, key remap agents)
-  x13yg2/       → ThinkPad X13 Yoga Gen 2 running WSL2 (wslconfig)
+  x13yg2/       → ThinkPad X13 Yoga Gen 2 running Linux Mint (magpie overlay)
   x1eg2/        → ThinkPad X1 Extreme Gen 2, dual boot WSL2 + Pop!_OS (wslconfig)
-secrets/        → git-crypt encrypted (SSH keys, env.fish)
+secrets/        → git-crypt encrypted (env.fish, leak patterns, account exports)
 ```
 
-`base/` packages: `alacritty`, `bash`, `claude`, `fish`, `git`, `mise`, `nvim`,
-`pi`, `sesh`, `ssh`, `tmux`. (`bash` is tracked but not stowed — stock `.profile`
+`base/` packages: `alacritty`, `bash`, `cc-safety-net`, `claude`, `fish`, `git`,
+`magpie`, `mise`, `nono`, `nvim`, `paseo`, `pi`, `sesh`, `skills`, `ssh`, `tmux`,
+`tokentelemetry`, `worktrunk`. (`bash` is tracked but not stowed — stock `.profile`
 boilerplate; PATH is handled by fish. `gnupg` is stowed per-OS instead —
 macOS and WSL use different pinentry wrappers.)
 
@@ -129,8 +130,11 @@ The following are encrypted at rest and only readable after `git-crypt unlock`:
 | Path | Contents |
 |---|---|
 | `secrets/env.fish` | API tokens, sourced by `config.fish` at shell startup |
-| `secrets/ssh/` | Private SSH keys |
-| `base/ssh/.ssh/config.d/` | SSH host configs referencing the private keys |
+| `base/ssh/.ssh/config.d/` | SSH host configs (identity files are per-device, never in the repo) |
+
+SSH private keys are per-device: none live in this repo, and `~/.ssh/config.d`
+names the identity file each host expects, so generate a key on the machine that
+needs it under that name.
 
 **Unlock** requires your GPG private key. On a new machine, import it first:
 

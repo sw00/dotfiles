@@ -148,7 +148,8 @@ _resolve_gitcrypt_key() {
 # macOS: brew + stow + git-crypt + fish  (non-interactive; no sudo)
 # Linux/WSL: one apt/dnf/pacman transaction — stow, git-crypt, fish,
 #   plus all tools that mise cannot provide (tig, graphviz, pstree, mosh,
-#   wireguard-tools, gcc, make, unzip, xclip, ± pinentry-gtk2, ± alacritty).
+#   wireguard-tools, gcc, make, unzip, xclip, pinentry-tty, ± pinentry-gtk2,
+#   ± alacritty).
 
 # Mapping from command name → package name where they differ per manager.
 # Key is the command; value is the installable package name.
@@ -159,6 +160,11 @@ _pkg_name() {
         apt:make)     echo build-essential ;; # same meta-package; apt deduplicates
         apt:pstree)   echo psmisc ;;
         pacman:pstree) echo psmisc ;;
+        apt:docker)   echo docker.io ;;
+        # graphviz and wireguard-tools ship no binary of the package's own name:
+        # the wanted array checks commands, so these two map command → package.
+        apt:dot|dnf:dot|pacman:dot) echo graphviz ;;
+        apt:wg|dnf:wg|pacman:wg)    echo wireguard-tools ;;
         pacman:gcc)   echo base-devel ;;
         pacman:make)  echo base-devel ;;
         *)            echo "$cmd" ;;
@@ -166,17 +172,24 @@ _pkg_name() {
 }
 
 _install_pkgs() {
+    # One package per call on purpose: a single unavailable name (a moved repo, a
+    # renamed package) must not abort the whole bootstrap — it is reported and the
+    # rest still install.
     local mgr="$1"; shift
     local cmds=("$@")
-    local pkg_names=()
+    local failed=() cmd pkg
+    [[ "$mgr" == "apt" ]] && sudo apt-get update -qq || true
     for cmd in "${cmds[@]}"; do
-        pkg_names+=("$(_pkg_name "$cmd" "$mgr")")
+        pkg="$(_pkg_name "$cmd" "$mgr")"
+        case "$mgr" in
+            apt)    sudo apt-get install -y "$pkg" || failed+=("$cmd") ;;
+            dnf)    sudo dnf install -y "$pkg" || failed+=("$cmd") ;;
+            pacman) sudo pacman -S --noconfirm "$pkg" || failed+=("$cmd") ;;
+        esac
     done
-    case "$mgr" in
-        apt)    sudo apt-get update -qq && sudo apt-get install -y "${pkg_names[@]}" ;;
-        dnf)    sudo dnf install -y "${pkg_names[@]}" ;;
-        pacman) sudo pacman -S --noconfirm "${pkg_names[@]}" ;;
-    esac
+    if [[ ${#failed[@]} -gt 0 ]]; then
+        warn "system packages failed to install: ${failed[*]}"
+    fi
 }
 
 _detect_pkg_mgr() {
@@ -185,6 +198,61 @@ _detect_pkg_mgr() {
     elif command -v pacman  >/dev/null 2>&1; then echo pacman
     else echo ""
     fi
+}
+
+_ensure_third_party_apt_repos() {
+    # tailscale has no package in the distro repos: it needs its own key + source
+    # list before apt can install it. Native Linux only (WSL keeps the Windows-side
+    # clients, macOS uses brew). Idempotent: an existing source list or an
+    # installed command is left alone; a failed fetch warns and skips so the rest
+    # of the system tools still install. VSCodium used to have an apt repo here
+    # too, but downloads.vscodium.com fails TLS verification — the app now comes
+    # from flathub (`ensure_vscodium_linux`), and the stale source list is removed.
+    local codename
+    codename="$( . /etc/os-release 2>/dev/null; printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" )"
+
+    if ! command -v tailscale >/dev/null 2>&1 \
+        && [[ ! -e /etc/apt/sources.list.d/tailscale.list ]]; then
+        if [[ -n "$codename" ]] \
+            && curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${codename}.noarmor.gpg" \
+                | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null \
+            && curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${codename}.tailscale-keyring.list" \
+                | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null; then
+            log "tailscale: added the official apt repo (${codename})"
+        else
+            warn "tailscale: could not add the official apt repo for '${codename:-unknown}' — skipping"
+        fi
+    fi
+
+    if [[ -e /etc/apt/sources.list.d/vscodium.list ]]; then
+        sudo rm -f /etc/apt/sources.list.d/vscodium.list \
+            /usr/share/keyrings/vscodium-archive-keyring.gpg
+        log "vscodium: removed the retired apt repo (flathub owns the app)"
+    fi
+}
+
+ensure_vscodium_linux() {
+    # Native Linux has no codium package in the distro repos and VSCodium's own
+    # apt repo fails TLS verification; the app comes from flathub (Mint ships
+    # the remote configured). No-op when the Flatpak app is already present.
+    local platform="${platform:-$(detect_platform)}"
+    [[ "$platform" == "linux" ]] || return 0
+    command -v flatpak >/dev/null 2>&1 || { warn "vscodium: flatpak not on PATH — skipping"; return 0; }
+    if grep -qx 'com\.vscodium\.codium' < <(flatpak list --app --columns=application 2>/dev/null); then
+        log "vscodium: flatpak app already installed"
+        return 0
+    fi
+    log "vscodium: installing from flathub (com.vscodium.codium)"
+    flatpak install -y flathub com.vscodium.codium >/dev/null 2>&1 \
+        || warn "vscodium: flatpak install failed — install by hand: flatpak install flathub com.vscodium.codium"
+    # Mint's flatpak.sh puts XDG_DATA_DIRS on PATH but not the exports dir, so the
+    # app's CLI (`com.vscodium.codium`) is not reachable as `codium` without a link.
+    local cli=/var/lib/flatpak/exports/bin/com.vscodium.codium
+    [[ -x "$cli" ]] || cli="$HOME/.local/share/flatpak/exports/bin/com.vscodium.codium"
+    if [[ -x "$cli" && ! -e "$HOME/.local/bin/codium" ]]; then
+        ln -s "$cli" "$HOME/.local/bin/codium" && log "vscodium: linked ~/.local/bin/codium"
+    fi
+    return 0
 }
 
 _install_system_packages() {
@@ -212,11 +280,16 @@ _install_system_packages() {
             local mgr; mgr="$(_detect_pkg_mgr)"
             [[ -n "$mgr" ]] || err "no known package manager found"
 
-            local wanted=(stow git-crypt fish tig graphviz pstree mosh wireguard-tools gcc make unzip xclip)
+            local wanted=(stow git-crypt fish tig dot pstree mosh wg gcc make unzip xclip pinentry-tty ffmpeg)
             if [[ "$platform" == "wsl" ]]; then
                 wanted+=(pinentry-gtk2)   # gtk pinentry for WSLg; xclip for tmux clipboard
             else
-                wanted+=(alacritty)       # native Linux terminal (WSL runs alacritty on Windows)
+                # native Linux: terminal, containers (macOS uses colima) and VPN
+                # (tailscale ships a third-party apt repo, see the helper)
+                wanted+=(alacritty docker tailscale)
+                if [[ "$mgr" == "apt" ]]; then
+                    _ensure_third_party_apt_repos
+                fi
             fi
 
             local missing=()
@@ -226,11 +299,22 @@ _install_system_packages() {
 
             if [[ ${#missing[@]} -eq 0 ]]; then
                 log "system packages already installed"
-                return 0
+            else
+                log "installing system packages via $mgr: ${missing[*]}"
+                _install_pkgs "$mgr" "${missing[@]}"
             fi
 
-            log "installing system packages via $mgr: ${missing[*]}"
-            _install_pkgs "$mgr" "${missing[@]}"
+            # docker (apt package docker.io) needs its daemon enabled and the user in
+            # the docker group before the CLI works without sudo. Native Linux only.
+            if [[ "$platform" == "linux" ]] && command -v docker >/dev/null 2>&1; then
+                sudo systemctl enable --now docker >/dev/null 2>&1 \
+                    || warn "docker: could not enable the systemd service"
+                case " $(id -nG "$USER" 2>/dev/null) " in
+                    *" docker "*) ;;
+                    *) sudo usermod -aG docker "$USER" \
+                        && log "docker: added $USER to the docker group (re-login to use it)" ;;
+                esac
+            fi
             ;;
         *) err "unsupported platform: $platform" ;;
     esac
@@ -431,22 +515,20 @@ _ensure_paseo_config() {
     # package all fall straight through.
     #
     # Platform pairs: macOS uses hosts/<host>/paseo plus the desktop app's own
-    # settings (os/macos/paseo). WSL uses os/wsl/paseo for the WSL daemon config;
-    # the Windows desktop settings live on the Windows side and are pushed by
-    # up.sh, not stowed into WSL $HOME. The app writes desktop-settings.json
+    # settings (os/macos/paseo). Linux and WSL use os/linux/paseo (daemon config
+    # + systemd unit); on WSL the Windows desktop settings live on the Windows
+    # side and are pushed by up.sh, not stowed into WSL $HOME. The app writes desktop-settings.json
     # through tempfile+rename without resolving symlinks (0.21.5 bundle,
     # desktop-settings.js), so after an in-app toggle the live path is a plain
     # file again and this must move it aside instead of letting preflight abort.
     local platform="${platform:-$(detect_platform)}"
     local live tracked backup
     local -a pairs=()
-    if [[ "$platform" == "wsl" ]]; then
-        pairs+=("$HOME/.paseo/config.json|$DOTFILES/os/wsl/paseo/.paseo/config.json")
-    else
+    if [[ "$platform" == "macos" ]]; then
         pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
-        if [[ "$platform" == "macos" ]]; then
-            pairs+=("$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json")
-        fi
+        pairs+=("$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json")
+    else
+        pairs+=("$HOME/.paseo/config.json|$DOTFILES/os/linux/paseo/.paseo/config.json")
     fi
     for pair in "${pairs[@]}"; do
         live="${pair%%|*}"
@@ -596,7 +678,7 @@ apply_magpie() {
         return 0
     fi
     if ! command -v magpie >/dev/null 2>&1; then
-        log "magpie: not installed — skipping magpie-apply"
+        warn "magpie: not installed — pi's default provider (magpie on 127.0.0.1:3425) is unreachable until it is; skipping magpie-apply"
         return 0
     fi
     bin="$(command -v magpie)"
@@ -633,7 +715,7 @@ ensure_magpie_autostart() {
     # Never fails bootstrap; warns and leaves the rest to the next run.
     local bin platform status
     if ! bin="$(command -v magpie 2>/dev/null)"; then
-        log "magpie autostart: magpie not on PATH — skipping"
+        warn "magpie autostart: magpie not on PATH — pi's default provider stays unreachable; skipping"
         return 0
     fi
     platform="$(detect_platform)"
@@ -664,12 +746,13 @@ ensure_magpie_autostart() {
 }
 
 ensure_paseo_daemon() {
-    # WSL runs the Paseo daemon behind a stowed systemd --user unit; the Windows
-    # desktop app is only a client (its built-in daemon is disabled by up.sh's
-    # desktop-settings push). The unit is owned by os/wsl/paseo, not generated by
-    # the CLI (0.21.6 has no `daemon install`). Never fails bootstrap.
+    # Linux and WSL run the Paseo daemon behind a stowed systemd --user unit; the
+    # unit is owned by os/linux/paseo (WSL stows the same package), not generated
+    # by the CLI (0.21.6 has no `daemon install`). On WSL the Windows desktop app
+    # is only a client (its built-in daemon is disabled by up.sh's
+    # desktop-settings push). Never fails bootstrap.
     local platform="${platform:-$(detect_platform)}"
-    [[ "$platform" == "wsl" ]] || return 0
+    [[ "$platform" == "wsl" || "$platform" == "linux" ]] || return 0
     local unit="$HOME/.config/systemd/user/paseo.service"
     if [[ ! -e "$unit" && ! -L "$unit" ]]; then
         log "paseo daemon: no systemd unit at $unit — skipping"
@@ -715,13 +798,16 @@ ensure_paseo_daemon() {
 ensure_vscodium_extensions() {
     # Install VSCodium extensions from the canonical list used by all platforms.
     # macOS: called after brew bundle (which installs the VSCodium cask).
+    # Linux: the flathub app (`ensure_vscodium_linux`), via its exported CLI.
     # WSL/Windows: handled by up.sh via codium.cmd.
     local ext_file="$DOTFILES/os/wsl/windows/vscodium/extensions.txt"
     [[ -f "$ext_file" ]] || return 0
 
     local codium_cmd=""
     for candidate in codium codium-oss \
-        "/Applications/VSCodium.app/Contents/Resources/app/bin/codium"; do
+        "/Applications/VSCodium.app/Contents/Resources/app/bin/codium" \
+        /var/lib/flatpak/exports/bin/com.vscodium.codium \
+        "$HOME/.local/share/flatpak/exports/bin/com.vscodium.codium"; do
         command -v "$candidate" >/dev/null 2>&1 && codium_cmd="$candidate" && break
     done
     if [[ -z "$codium_cmd" ]]; then
@@ -1075,6 +1161,27 @@ ensure_claude() {
         https://claude.ai/install.sh bash
 }
 
+ensure_magpie() {
+    # magpie owns itself like pi and claude: the upstream installer
+    # (usemagpie.ai/install.sh, every download sha256-checked) puts the magpie
+    # command in ~/.local/bin — the macOS app in /Applications, the Linux desktop
+    # or terminal build at the same CLI path. Bootstrap converges "installed at
+    # all" only: the tracked template pins auto-update off and `agents-update`
+    # pairs the deliberate upgrade.
+    local platform="${platform:-$(detect_platform)}"
+    if [[ "$platform" == "macos" ]]; then
+        _ensure_self_managed magpie \
+            "/Applications/magpie.app" \
+            "/Applications/magpie.app" \
+            https://usemagpie.ai/install.sh sh
+    else
+        _ensure_self_managed magpie \
+            "$HOME/.local/bin/magpie" \
+            "$HOME/.local/bin" \
+            https://usemagpie.ai/install.sh sh
+    fi
+}
+
 _prune_dangling_stow_links() {
     # stow cannot unstow a symlink whose target no longer exists (the file was
     # deleted from its package), and --restow leaves it in place. So deleting a
@@ -1361,7 +1468,8 @@ _stow_preflight() {
         macos) _sim_stow "$DOTFILES/os/macos" ;;
         linux) _sim_stow "$DOTFILES/os/linux" ;;
         wsl)
-            _sim_stow "$DOTFILES/os/wsl" git gnupg alacritty paseo
+            _sim_stow "$DOTFILES/os/wsl" git gnupg alacritty
+            _sim_stow "$DOTFILES/os/linux" paseo
             ;;
     esac
 
@@ -1519,7 +1627,10 @@ main() {
             # alacritty: WSL platform variant (wsl.exe shell); up.sh copies it
             #            to Windows. Stowing keeps the WSL-side tree complete
             #            and matches the os/linux layout on native Linux.
-            stow_dir "$DOTFILES/os/wsl" git gnupg alacritty paseo
+            # paseo: generic Linux daemon config + systemd unit, owned by
+            #        os/linux since a native Linux host needs the same pair.
+            stow_dir "$DOTFILES/os/wsl" git gnupg alacritty
+            stow_dir "$DOTFILES/os/linux" paseo
             ;;
     esac
 
@@ -1563,6 +1674,9 @@ main() {
             ensure_mise
             ensure_pi
             ensure_claude
+            ensure_magpie
+            ensure_vscodium_linux
+            ensure_vscodium_extensions
             ensure_tmux_plugins
             ;;
         macos)
@@ -1576,6 +1690,7 @@ main() {
             ensure_mise
             ensure_pi
             ensure_claude
+            ensure_magpie
             ensure_tmux_plugins
             ;;
     esac

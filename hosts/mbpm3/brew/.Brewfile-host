@@ -2,7 +2,6 @@
 # Libraries that Python/other packages link against at the C level.
 # mise provides cross-platform binaries but not .dylib / header files.
 brew "libpq"     # PostgreSQL client lib (psycopg2, asyncpg, etc.)
-brew "ffmpeg"    # Audio/video processing
 
 # ── Desktop apps ──────────────────────────────────────────────────────────────
 cask "audacity"
