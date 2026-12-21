@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tailscale systray
+Comment=Tailscale menu in the system tray
+Exec=/usr/bin/tailscale systray
+Terminal=false
+X-GNOME-Autostart-enabled=true

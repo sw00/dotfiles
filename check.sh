@@ -353,8 +353,8 @@ section "Stow integrity — Linux stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/linux: alacritty paseo" \
-    "$DOTFILES/os/linux" alacritty paseo
+check_stow "os/linux: alacritty paseo tailscale" \
+    "$DOTFILES/os/linux" alacritty paseo tailscale
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -393,6 +393,14 @@ check "os/wsl/gnupg: pinentry-wsl.sh exists" \
 
 check "os/linux: awesome/ removed (dead native-Linux WM)" \
     bash -c "! test -d '$DOTFILES/os/linux/awesome'"
+
+_TAILSCALE_SYSTRAY="$DOTFILES/os/linux/tailscale/.config/autostart/tailscale-systray.desktop"
+check "os/linux: tailscale systray autostart entry exists" \
+    test -f "$_TAILSCALE_SYSTRAY"
+check_has "os/linux: tailscale systray autostart runs 'tailscale systray'" \
+    '^Exec=/usr/bin/tailscale systray$' "$_TAILSCALE_SYSTRAY"
+check_has "os/linux: tailscale systray autostart enabled" \
+    '^X-GNOME-Autostart-enabled=true$' "$_TAILSCALE_SYSTRAY"
 
 check "os/wsl/gnupg: pinentry-wsl.sh is executable" \
     test -x "$DOTFILES/os/wsl/gnupg/.gnupg/pinentry-wsl.sh"

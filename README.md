@@ -11,7 +11,7 @@ Configs are applied in three layers, from most general to most specific:
 ```
 base/           → applied on every platform
 os/
-  linux/        → native Linux desktop (alacritty, paseo, gnupg)
+  linux/        → native Linux desktop (alacritty, paseo, gnupg, tailscale)
   macos/        → macOS (bash, brew, gnupg)
   wsl/          → WSL2 Linux side (git, gnupg, alacritty, up.sh)
     windows/    → content pushed to Windows FS (wsl.conf, VSCodium, winget list)
