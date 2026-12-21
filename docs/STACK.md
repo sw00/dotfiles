@@ -29,12 +29,12 @@ pinned off. See `docs/AGENT-SAFETY.md` §6.
 
 - **Global personal-account servers** for pi and Claude Code are written by `magpie-apply`
   from the template's `mcp` block: one owner, drift-checked with `-n`, sandbox-tested.
-  Today that is the magpie app's own `magpie-artifacts` stdio server. magpie's library is
-  the owner only for clients dotfiles does not manage — Claude Desktop, its `Claude-3p`
-  sibling, the Cline CLI and the Copilot CLI — and its `magpie-artifacts` record ticks
-  `claude-desktop` only; `check.sh` fails when the record names `pi` or `claude`, because
-  the library cannot express pi's per-server `toolExposure` and a tick there is a second
-  writer on a file `magpie-apply` owns.
+  Today that is the magpie app's own `magpie-artifacts` and `magpie-browser` stdio
+  servers. magpie's library is the owner only for clients dotfiles does not manage —
+  Claude Desktop, its `Claude-3p` sibling, the Cline CLI and the Copilot CLI — and its
+  records tick only those clients; `check.sh` fails when a record names `pi` or `claude`,
+  because the library cannot express pi's per-server `toolExposure` and a tick there is a
+  second writer on a file `magpie-apply` owns.
 - **The router stays off, by decision.** `magpie library mcp router on` would give each
   agent one `magpie` endpoint. It loses pi's per-server `toolExposure` (the library record
   has no field for it), costs Claude Code and pi rules their `mcp__<server>__<tool>` names,
