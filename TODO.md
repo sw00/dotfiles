@@ -66,9 +66,12 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 - [ ] **PyCharm asymmetry:** `JetBrains.PyCharm.Community` is in `winget.txt`
   (platform-wide) while macOS keeps `cask "pycharm"` host-only in
   `hosts/mbpm3/brew/.Brewfile-host`. Promote to `Brewfile-base` + the PARITY
-  table, or record why Windows installs it for every WSL host.
+  table, or record why Windows installs it for every WSL host. Trigger: the next
+  desktop-app parity edit or installing PyCharm on a new host.
 - [ ] **ZapFast on Linux:** decide whether WhatsApp is wanted on x13yg2 and whether
-  crmne ships Linux builds; if a .deb exists, mirror the Paseo pinned-deb pattern.
+  crmne ships Linux builds; if a .deb exists, mirror the Paseo pinned-deb pattern
+  in `os/linux/flatpak.txt` / bootstrap. Trigger: the next desktop-app audit or if
+  WhatsApp is wanted on x13yg2.
 
 ## Deferred — judgment, not blocked
 
