@@ -1700,25 +1700,34 @@ for _pkg in wireguard-tools pstree mosh ffmpeg; do
         "brew \"$_pkg\"" "$BREW_BASE"
 done
 
-# Set 1: cross-platform desktop apps — each base macOS cask has a winget twin,
-# except the exclusions below. Aerospace (macOS only) and komorebi/whkd/Git.Git
-# (Windows only) are platform-only by design. ZapFast is cross-platform but has
-# no winget manifest: its Windows side is seeded by up.sh's pinned MSI block and
-# guarded above, so no parity row is possible until a manifest exists.
-while IFS='|' read -r _cask _wid; do
+# Set 1: cross-platform desktop apps — each base macOS cask has a winget twin
+# and a Linux owner. Third column: a flatpak ID in os/linux/flatpak.txt, or
+# APT (bootstrap wanted array), DEB (Paseo pinned .deb), SKIP (documented
+# exclusion). Aerospace and AppCleaner are macOS-only; komorebi/whkd/Git.Git
+# are Windows-only. ZapFast has no winget manifest: its Windows side is seeded
+# by up.sh's pinned MSI block and guarded above, so no parity row is possible
+# until a manifest exists. Firefox DE is SKIP on Linux: Mint's apt Firefox
+# fills the secondary-browser slot, and flathub carries no Firefox.
+check "os/linux/flatpak.txt exists" test -f "$DOTFILES/os/linux/flatpak.txt"
+while IFS='|' read -r _cask _wid _linux; do
     check "parity: $_cask (brew) ↔ $_wid (winget)" bash -c \
         'grep -q "cask \"$1\"" "$2" && grep -qx "$3" "$4"' \
         _ "$_cask" "$BREW_BASE" "$_wid" "$DOTFILES/os/wsl/windows/winget.txt"
+    case "$_linux" in
+        APT|DEB|SKIP) ;;
+        *) check "parity: $_cask (brew) ↔ $_linux (linux flatpak)" \
+               grep -qxF "$_linux" "$DOTFILES/os/linux/flatpak.txt" ;;
+    esac
 done <<'PARITY'
-alacritty|Alacritty.Alacritty
-bitwarden|Bitwarden.Bitwarden
-brave-browser|Brave.Brave
-obsidian|Obsidian.Obsidian
-vscodium|VSCodium.VSCodium
-flameshot-org-flameshot|Flameshot.Flameshot
-telegram|Telegram.TelegramDesktop
-firefox@developer-edition|Mozilla.Firefox.DeveloperEdition
-paseo|Paseo.Paseo
+alacritty|Alacritty.Alacritty|APT
+bitwarden|Bitwarden.Bitwarden|com.bitwarden.desktop
+brave-browser|Brave.Brave|com.brave.Browser
+obsidian|Obsidian.Obsidian|md.obsidian.Obsidian
+vscodium|VSCodium.VSCodium|com.vscodium.codium
+flameshot-org-flameshot|Flameshot.Flameshot|APT
+telegram|Telegram.TelegramDesktop|org.telegram.desktop
+firefox@developer-edition|Mozilla.Firefox.DeveloperEdition|SKIP
+paseo|Paseo.Paseo|DEB
 PARITY
 
 # ── Ownership drift guards ───────────────────────────────────────────────────
@@ -4737,14 +4746,17 @@ check_has "bootstrap: ensure_magpie runs the upstream installer" \
 check_has "bootstrap: _ensure_third_party_apt_repos defined (tailscale)" \
     '^_ensure_third_party_apt_repos\(\)' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: linux wanted carries ffmpeg, docker, tailscale" \
-    'wanted\+=\(alacritty docker tailscale\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: linux wanted carries alacritty, flameshot, docker, tailscale" \
+    'wanted\+=\(alacritty flameshot docker tailscale\)' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: ensure_vscodium_linux defined (flathub on native Linux)" \
-    '^ensure_vscodium_linux\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_flatpak_apps defined (flathub on native Linux)" \
+    '^ensure_flatpak_apps\(\)' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: vscodium installs from flathub (com.vscodium.codium)" \
-    'flatpak install.*com\.vscodium\.codium' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: flatpak apps come from os/linux/flatpak.txt" \
+    'os/linux/flatpak\.txt' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: flatpak apps install by ID from flathub" \
+    'flatpak install -y flathub "\$id"' "$DOTFILES/bootstrap.sh"
 
 check_has "bootstrap: graphviz and wireguard-tools wanted by command (dot/wg)" \
     'wanted=\(stow git-crypt fish tig dot pstree mosh wg' "$DOTFILES/bootstrap.sh"

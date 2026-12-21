@@ -61,6 +61,15 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   such a change — after its renames, restore the stowed models.json with
   `git checkout -- base/pi/.pi/agent/models.json` before running check.sh. Decide on the next live magpie edit.
 
+## Open — desktop apps (2026-12-21 audit)
+
+- [ ] **PyCharm asymmetry:** `JetBrains.PyCharm.Community` is in `winget.txt`
+  (platform-wide) while macOS keeps `cask "pycharm"` host-only in
+  `hosts/mbpm3/brew/.Brewfile-host`. Promote to `Brewfile-base` + the PARITY
+  table, or record why Windows installs it for every WSL host.
+- [ ] **ZapFast on Linux:** decide whether WhatsApp is wanted on x13yg2 and whether
+  crmne ships Linux builds; if a .deb exists, mirror the Paseo pinned-deb pattern.
+
 ## Deferred — judgment, not blocked
 
 - [ ] **nono rollout: steps 5–9 (2026-11-21).** Steps 1–4 are staged in this commit

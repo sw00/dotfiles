@@ -207,7 +207,8 @@ _ensure_third_party_apt_repos() {
     # installed command is left alone; a failed fetch warns and skips so the rest
     # of the system tools still install. VSCodium used to have an apt repo here
     # too, but downloads.vscodium.com fails TLS verification — the app now comes
-    # from flathub (`ensure_vscodium_linux`), and the stale source list is removed.
+    # from flathub (`ensure_flatpak_apps` + os/linux/flatpak.txt), and the stale
+    # source list is removed.
     local codename
     codename="$( . /etc/os-release 2>/dev/null; printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" )"
 
@@ -231,22 +232,28 @@ _ensure_third_party_apt_repos() {
     fi
 }
 
-ensure_vscodium_linux() {
-    # Native Linux has no codium package in the distro repos and VSCodium's own
-    # apt repo fails TLS verification; the app comes from flathub (Mint ships
-    # the remote configured). No-op when the Flatpak app is already present.
+ensure_flatpak_apps() {
+    # Native Linux desktop apps: flathub IDs listed in os/linux/flatpak.txt
+    # (Mint ships the remote configured). Flatpak owns updates because the
+    # sandbox blocks in-app self-updaters. No-op when already present.
     local platform="${platform:-$(detect_platform)}"
     [[ "$platform" == "linux" ]] || return 0
-    command -v flatpak >/dev/null 2>&1 || { warn "vscodium: flatpak not on PATH — skipping"; return 0; }
-    if grep -qx 'com\.vscodium\.codium' < <(flatpak list --app --columns=application 2>/dev/null); then
-        log "vscodium: flatpak app already installed"
-        return 0
-    fi
-    log "vscodium: installing from flathub (com.vscodium.codium)"
-    flatpak install -y flathub com.vscodium.codium >/dev/null 2>&1 \
-        || warn "vscodium: flatpak install failed — install by hand: flatpak install flathub com.vscodium.codium"
+    command -v flatpak >/dev/null 2>&1 || { warn "flatpak apps: flatpak not on PATH — skipping"; return 0; }
+    local list="$DOTFILES/os/linux/flatpak.txt"
+    [[ -f "$list" ]] || { warn "flatpak apps: $list not found — skipping"; return 0; }
+    local installed id
+    installed="$(flatpak list --app --columns=application 2>/dev/null)"
+    while IFS= read -r id; do
+        if grep -qxF "$id" <<<"$installed"; then
+            log "flatpak: $id already installed"
+            continue
+        fi
+        log "flatpak: installing $id from flathub"
+        flatpak install -y flathub "$id" >/dev/null 2>&1 \
+            || warn "flatpak: install failed for $id — install by hand: flatpak install flathub $id"
+    done < <(grep -vE '^[[:space:]]*(#|$)' "$list")
     # Mint's flatpak.sh puts XDG_DATA_DIRS on PATH but not the exports dir, so the
-    # app's CLI (`com.vscodium.codium`) is not reachable as `codium` without a link.
+    # VSCodium CLI (`com.vscodium.codium`) is not reachable as `codium` without a link.
     local cli=/var/lib/flatpak/exports/bin/com.vscodium.codium
     [[ -x "$cli" ]] || cli="$HOME/.local/share/flatpak/exports/bin/com.vscodium.codium"
     if [[ -x "$cli" && ! -e "$HOME/.local/bin/codium" ]]; then
@@ -284,9 +291,10 @@ _install_system_packages() {
             if [[ "$platform" == "wsl" ]]; then
                 wanted+=(pinentry-gtk2)   # gtk pinentry for WSLg; xclip for tmux clipboard
             else
-                # native Linux: terminal, containers (macOS uses colima) and VPN
-                # (tailscale ships a third-party apt repo, see the helper)
-                wanted+=(alacritty docker tailscale)
+                # native Linux: terminal, screenshots (apt beats the flatpak
+                # sandbox for Flameshot's save path), containers (macOS uses
+                # colima) and VPN (tailscale ships a third-party apt repo)
+                wanted+=(alacritty flameshot docker tailscale)
                 if [[ "$mgr" == "apt" ]]; then
                     _ensure_third_party_apt_repos
                 fi
@@ -853,7 +861,7 @@ ensure_paseo_daemon() {
 ensure_vscodium_extensions() {
     # Install VSCodium extensions from the canonical list used by all platforms.
     # macOS: called after brew bundle (which installs the VSCodium cask).
-    # Linux: the flathub app (`ensure_vscodium_linux`), via its exported CLI.
+    # Linux: the flathub app (`ensure_flatpak_apps`), via its exported CLI.
     # WSL/Windows: handled by up.sh via codium.cmd.
     local ext_file="$DOTFILES/os/wsl/windows/vscodium/extensions.txt"
     [[ -f "$ext_file" ]] || return 0
@@ -1732,7 +1740,7 @@ main() {
             ensure_claude
             ensure_magpie
             ensure_paseo_desktop_linux
-            ensure_vscodium_linux
+            ensure_flatpak_apps
             ensure_vscodium_extensions
             ensure_tmux_plugins
             ;;

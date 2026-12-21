@@ -1,0 +1,12 @@
+# Desktop apps on native Linux via flathub (Mint ships the remote configured).
+# Format: one Flatpak application ID per line (flatpak install flathub <ID>).
+# Parity: check.sh's PARITY table maps each Brewfile-base cask to its winget ID
+# and its Linux owner (an ID here, APT, DEB, or SKIP).
+# Updates: the Flatpak sandbox blocks in-app self-updaters; flatpak/mintupdate
+# owns them. Alacritty and Flameshot come from apt (bootstrap wanted array);
+# Paseo comes from its pinned self-updating .deb.
+com.bitwarden.desktop
+com.brave.Browser
+com.vscodium.codium
+md.obsidian.Obsidian
+org.telegram.desktop
