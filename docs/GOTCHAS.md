@@ -59,6 +59,7 @@ inside those bullets are NOT current; the surviving contracts are `docs/WT.md` a
 - WSL interop can vanish mid-session (binfmt_misc/WSLInterop disappears). Re-register: `sudo bash -c 'echo ":WSLInterop:M::MZ::/init:PF" > /proc/sys/fs/binfmt_misc/register'`
 - Windows-side `git.exe` spawned from WSL cannot read message files in WSL `/tmp` (separate filesystem). Use `/mnt/c/Users/<u>/AppData/Local/Temp/` instead.
 - git credential.helper values with spaces need `!\"...\"` quoting (`os/wsl/git/.gitconfig-wsl`); canonical remotes are SSH anyway.
+- `gh auth setup-git` appends host-specific `[credential "https://github.com"]` blocks (an absolute mise gh path) into the stowed `base/git/.gitconfig`, dirtying the tree. Push with `git -c credential.helper='!gh auth git-credential' push` instead, or revert with `git show HEAD:base/git/.gitconfig > base/git/.gitconfig` after pushing.
 
 ## pi
 
