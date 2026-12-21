@@ -3163,9 +3163,9 @@ for k in want:
         sys.exit("governance %s is not on/off: %r" % (k, g[k]))
 ' "$_MAGPIE_TEMPLATE"
 # The mcp block is the sanctioned exception to the never-a-writer posture: it names
-# which agents get the magpie-artifacts stdio server. No command or env lives in the
+# which agents get the magpie stdio servers. No command or env lives in the
 # template — apply resolves the binary from PATH.
-check "magpie: template mcp block declares pi+claude and the magpie-artifacts server" \
+check "magpie: template mcp block declares pi+claude and the two magpie servers" \
     python3 -c '
 import json, re, sys
 m = json.load(open(sys.argv[1])).get("mcp")
@@ -3174,8 +3174,8 @@ if not isinstance(m, dict):
 if m.get("clients") != ["pi", "claude"]:
     sys.exit("mcp.clients is %r (want [pi, claude])" % (m.get("clients"),))
 servers = m.get("servers")
-if not isinstance(servers, dict) or set(servers) != {"magpie-artifacts"}:
-    sys.exit("mcp.servers is %r (want only magpie-artifacts)" % (servers,))
+if not isinstance(servers, dict) or set(servers) != {"magpie-artifacts", "magpie-browser"}:
+    sys.exit("mcp.servers is %r (want magpie-artifacts and magpie-browser)" % (servers,))
 s = servers["magpie-artifacts"]
 if s.get("args") != ["mcp", "artifacts"]:
     sys.exit("magpie-artifacts args is %r" % (s.get("args"),))
@@ -3184,6 +3184,13 @@ if "command" in s or "env" in s:
 if s.get("toolExposure") != {"artifact_data": "direct", "artifact_guide": "direct",
                                 "publish_artifact": "direct"}:
     sys.exit("magpie-artifacts toolExposure drifted: %r" % (s.get("toolExposure"),))
+b = servers["magpie-browser"]
+if b.get("args") != ["mcp", "browser"]:
+    sys.exit("magpie-browser args is %r" % (b.get("args"),))
+if "command" in b or "env" in b:
+    sys.exit("the template must not name command/env; apply resolves the binary")
+if b.get("toolExposure") != {"browser": "direct"}:
+    sys.exit("magpie-browser toolExposure drifted: %r" % (b.get("toolExposure"),))
 ' "$_MAGPIE_TEMPLATE"
 # The library and magpie-apply are the two writers that can reach the same MCP client
 # files. The template's mcp block is the single owner for pi and Claude Code (it is the
