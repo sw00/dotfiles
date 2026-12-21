@@ -515,21 +515,30 @@ _ensure_paseo_config() {
     # package all fall straight through.
     #
     # Platform pairs: macOS uses hosts/<host>/paseo plus the desktop app's own
-    # settings (os/macos/paseo). Linux and WSL use os/linux/paseo (daemon config
-    # + systemd unit); on WSL the Windows desktop settings live on the Windows
-    # side and are pushed by up.sh, not stowed into WSL $HOME. The app writes desktop-settings.json
-    # through tempfile+rename without resolving symlinks (0.21.5 bundle,
+    # settings (os/macos/paseo). Native Linux uses hosts/<host>/paseo plus
+    # os/linux/paseo-desktop; the shared os/linux/paseo package is the systemd
+    # unit only. WSL uses the loopback os/wsl/paseo daemon config (the Windows
+    # desktop settings live on the Windows side and are pushed by up.sh, not
+    # stowed into WSL $HOME). The app writes desktop-settings.json through
+    # tempfile+rename without resolving symlinks (0.21.5/0.22.1 bundle,
     # desktop-settings.js), so after an in-app toggle the live path is a plain
     # file again and this must move it aside instead of letting preflight abort.
     local platform="${platform:-$(detect_platform)}"
     local live tracked backup
     local -a pairs=()
-    if [[ "$platform" == "macos" ]]; then
-        pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
-        pairs+=("$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json")
-    else
-        pairs+=("$HOME/.paseo/config.json|$DOTFILES/os/linux/paseo/.paseo/config.json")
-    fi
+    case "$platform" in
+        macos)
+            pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
+            pairs+=("$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json")
+            ;;
+        wsl)
+            pairs+=("$HOME/.paseo/config.json|$DOTFILES/os/wsl/paseo/.paseo/config.json")
+            ;;
+        *)
+            pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
+            pairs+=("$HOME/.config/Paseo/desktop-settings.json|$DOTFILES/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json")
+            ;;
+    esac
     for pair in "${pairs[@]}"; do
         live="${pair%%|*}"
         tracked="${pair#*|}"
@@ -743,6 +752,52 @@ ensure_magpie_autostart() {
         fi
     fi
     return 0
+}
+
+ensure_paseo_desktop_linux() {
+    # Native Linux desktop app: no apt repo, so install the pinned GitHub
+    # release .deb after sha256 verification. Skip whenever dpkg says the
+    # package is installed — the app's electron-updater owns updates (it writes
+    # ~/.config/Paseo/.updaterId and app-update-pacing.json), so bootstrap must
+    # never pin or downgrade a live install. Warn-only on failure.
+    local platform="${platform:-$(detect_platform)}"
+    [[ "$platform" == "linux" ]] || return 0
+    if [[ "$(dpkg-query -W -f='${Status}' paseo 2>/dev/null)" == "install ok installed" ]]; then
+        log "paseo desktop: already installed (self-updating)"
+        return 0
+    fi
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+        warn "paseo desktop: release pin is amd64 only — skipping on $(uname -m)"
+        return 0
+    fi
+    if ! command -v curl >/dev/null 2>&1 \
+        || ! command -v apt-get >/dev/null 2>&1 \
+        || ! command -v sha256sum >/dev/null 2>&1; then
+        warn "paseo desktop: curl/apt-get/sha256sum missing — skipping"
+        return 0
+    fi
+    local ver=0.22.1
+    local deb="Paseo-${ver}-amd64.deb"
+    local sha=1704993893ce8b3cd9d76267cd703e2d7bc80c3b2d3315d3b5e96ac3685855b1
+    local url="https://github.com/getpaseo/paseo/releases/download/v${ver}/${deb}"
+    local tmp; tmp="$(mktemp -d)" || { warn "paseo desktop: mktemp failed — skipping"; return 0; }
+    if ! curl -fsSL -o "$tmp/$deb" "$url"; then
+        warn "paseo desktop: download failed — install by hand from $url"
+        rm -rf "$tmp"
+        return 0
+    fi
+    if ! printf '%s  %s\n' "$sha" "$tmp/$deb" | sha256sum -c - >/dev/null 2>&1; then
+        warn "paseo desktop: checksum mismatch — refusing to install $deb"
+        rm -rf "$tmp"
+        return 0
+    fi
+    log "paseo desktop: installing $deb"
+    if sudo apt-get install -y "$tmp/$deb" >/dev/null 2>&1; then
+        log "paseo desktop: installed"
+    else
+        warn "paseo desktop: apt install failed — install by hand from $url"
+    fi
+    rm -rf "$tmp"
 }
 
 ensure_paseo_daemon() {
@@ -1468,7 +1523,7 @@ _stow_preflight() {
         macos) _sim_stow "$DOTFILES/os/macos" ;;
         linux) _sim_stow "$DOTFILES/os/linux" ;;
         wsl)
-            _sim_stow "$DOTFILES/os/wsl" git gnupg alacritty
+            _sim_stow "$DOTFILES/os/wsl" git gnupg alacritty paseo
             _sim_stow "$DOTFILES/os/linux" paseo
             ;;
     esac
@@ -1627,9 +1682,10 @@ main() {
             # alacritty: WSL platform variant (wsl.exe shell); up.sh copies it
             #            to Windows. Stowing keeps the WSL-side tree complete
             #            and matches the os/linux layout on native Linux.
-            # paseo: generic Linux daemon config + systemd unit, owned by
-            #        os/linux since a native Linux host needs the same pair.
-            stow_dir "$DOTFILES/os/wsl" git gnupg alacritty
+            # paseo: os/linux/paseo is the systemd unit only; the loopback
+            #        daemon config lives in os/wsl/paseo (the Windows app needs
+            #        127.0.0.1:6768 via WSL2 localhost forwarding).
+            stow_dir "$DOTFILES/os/wsl" git gnupg alacritty paseo
             stow_dir "$DOTFILES/os/linux" paseo
             ;;
     esac
@@ -1675,6 +1731,7 @@ main() {
             ensure_pi
             ensure_claude
             ensure_magpie
+            ensure_paseo_desktop_linux
             ensure_vscodium_linux
             ensure_vscodium_extensions
             ensure_tmux_plugins

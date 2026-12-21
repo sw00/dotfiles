@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "settings": {
+    "releaseChannel": "stable",
+    "updates": {
+      "mode": "automatic"
+    },
+    "notifications": {
+      "playSound": true
+    },
+    "daemon": {
+      "manageBuiltInDaemon": false,
+      "keepRunningAfterQuit": false
+    }
+  },
+  "migrations": {
+    "legacyRendererSettingsImported": true,
+    "daemonStopOnQuitDefaultApplied": true
+  }
+}

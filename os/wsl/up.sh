@@ -262,7 +262,7 @@ else
 fi
 
 # ── Paseo (Windows desktop settings) ─────────────────────────────────────────
-# The Windows app is a GUI client for the WSL daemon (os/linux/paseo, listening on
+# The Windows app is a GUI client for the WSL daemon (os/wsl/paseo, listening on
 # 127.0.0.1:6768). Its app settings are file-backed at
 # %APPDATA%\Paseo\desktop-settings.json; pushing before first launch sets
 # manageBuiltInDaemon=false so no Windows-side daemon starts on port 6767. The

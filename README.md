@@ -11,13 +11,13 @@ Configs are applied in three layers, from most general to most specific:
 ```
 base/           → applied on every platform
 os/
-  linux/        → native Linux desktop (alacritty, paseo, gnupg, tailscale)
+  linux/        → native Linux desktop (alacritty, gnupg, paseo, paseo-desktop, tailscale)
   macos/        → macOS (bash, brew, gnupg)
-  wsl/          → WSL2 Linux side (git, gnupg, alacritty, up.sh)
+  wsl/          → WSL2 Linux side (git, gnupg, alacritty, paseo, up.sh)
     windows/    → content pushed to Windows FS (wsl.conf, VSCodium, winget list)
 hosts/
   mbpm3/        → MacBook Pro M3 (alacritty, Brewfile-host, key remap agents)
-  x13yg2/       → ThinkPad X13 Yoga Gen 2 running Linux Mint (magpie overlay)
+  x13yg2/       → ThinkPad X13 Yoga Gen 2 running Linux Mint (magpie overlay, paseo)
   x1eg2/        → ThinkPad X1 Extreme Gen 2, dual boot WSL2 + Pop!_OS (wslconfig)
 secrets/        → git-crypt encrypted (env.fish, leak patterns, account exports)
 ```

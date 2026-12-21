@@ -30,21 +30,6 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   `docs/PROMPT-EVAL.md` (ask before spending the runs). Trigger: before quoting
   prompt-eval numbers for the current harness, or on the next harness change.
 
-## Open — Paseo Linux desktop + tailnet
-
-- [ ] **x13yg2 desktop app and tailnet reachability (2026-12-21).** Paseo 0.22.1
-  desktop is installed host-local from `Paseo-0.22.1-amd64.deb` and its
-  `~/.config/Paseo/desktop-settings.json` is a hand copy of
-  `os/wsl/windows/paseo/desktop-settings.json` (`manageBuiltInDaemon: false`,
-  `keepRunningAfterQuit: false`) — neither is tracked. The stowed
-  `os/linux/paseo` daemon config stays shared with WSL and loopback-only
-  (`127.0.0.1:6768`), while tailnet exposure by MagicDNS
-  (`x13yg2.tailc118c.ts.net:6768`; mbpm3 `setts-macbook-pro.tailc118c.ts.net:6767`)
-  needs a host-layer split and `check.sh` updates; no connected hosts
-  (`~/.paseo/hosts.json`) or app host profiles exist yet. Owner decided
-  2026-12-21 to use the stable MagicDNS hostnames over `100.x` IPs. Trigger:
-  next Paseo provisioning edit or first cross-host orchestration attempt.
-
 ## Open — models: one catalog row, one quota drill
 
 - [ ] **Quota exhaustion is still undrilled on the live subscriptions.** Gateway-level failover

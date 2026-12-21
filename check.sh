@@ -353,8 +353,10 @@ section "Stow integrity — Linux stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/linux: alacritty paseo tailscale" \
-    "$DOTFILES/os/linux" alacritty paseo tailscale
+check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
+    "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
+check_stow "hosts/x13yg2: paseo" \
+    "$DOTFILES/hosts/x13yg2" paseo
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -381,7 +383,7 @@ section "Stow integrity — WSL stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk paseo
-check_stow "os/wsl: git gnupg alacritty" "$DOTFILES/os/wsl" git gnupg alacritty
+check_stow "os/wsl: git gnupg alacritty paseo" "$DOTFILES/os/wsl" git gnupg alacritty paseo
 check_stow "os/linux (WSL layer): paseo" "$DOTFILES/os/linux" paseo
 stow_end
 
@@ -411,8 +413,8 @@ check "os/wsl/windows/wsl.conf exists" \
 check_has "bootstrap: WSL calls os/wsl/up.sh" \
     'os/wsl/up.sh' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty)" \
-    'stow_dir.*os/wsl.*git gnupg alacritty' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty paseo)" \
+    'stow_dir.*os/wsl.*git gnupg alacritty paseo' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: WSL stows paseo from os/linux" \
     'stow_dir.*os/linux.*paseo' "$DOTFILES/bootstrap.sh"
 # The update path on every machine is "run bootstrap": so it must RESTOW (a file
@@ -5188,9 +5190,10 @@ fi
 # macOS: Paseo Desktop bundles its own daemon and CLI (self-updating), so the
 # repo owns only the host daemon config (hosts/mbpm3) plus desktop settings
 # (os/macos). Linux/WSL: the CLI/daemon comes from mise (npm:@getpaseo/cli,
-# linux), the daemon config + systemd --user unit are stowed from os/linux/paseo
-# (WSL stows the same package), and the Windows desktop settings are pushed by
-# os/wsl/up.sh. The daemon reads its
+# linux); the shared systemd --user unit is stowed from os/linux/paseo, WSL's
+# loopback daemon config from os/wsl/paseo, x13yg2's from hosts/x13yg2/paseo, and
+# desktop settings from os/linux/paseo-desktop (Windows copy pushed by
+# os/wsl/up.sh). The daemon reads its
 # intent from config.json (listen, hostnames, providers, profiles) and writes
 # back only on explicit edits (`paseo daemon config set` / app Settings panes).
 section "Paseo (daemon config + desktop settings)"
@@ -5265,20 +5268,34 @@ if re.search(r"\$2[aby]\$[0-9]{2}\$", blob):
     sys.exit("a bcrypt hash appears in the file outside daemon.auth.password")
 ' "$cfg"
 
-    # A daemon bound to the tailnet name answers the phone's Host header from
-    # daemon.hostnames; if the two drift the app connects and then gets refused.
+    # Each daemon.listen entry may be a comma-separated list of host:port
+    # addresses (e.g. loopback plus a tailnet name). daemon.hostnames must cover
+    # every non-loopback host the daemon binds, or the app connects and gets
+    # refused; IP literals are always allowed by Paseo's host check.
     check "$label daemon.hostnames covers the daemon.listen host" \
         python3 -c '
-import json, sys
+import ipaddress, json, sys
 d = json.load(open(sys.argv[1])).get("daemon", {})
 listen = d.get("listen") or ""
-host = listen.rsplit(":", 1)[0] if listen else ""
-if not host:
+entries = [entry.strip() for entry in listen.split(",") if entry.strip()]
+if not entries:
     sys.exit("daemon.listen is unset — nothing to bind")
-if host in ("127.0.0.1", "0.0.0.0", "localhost", "::1"):
-    sys.exit(0)
-if host not in (d.get("hostnames") or []):
-    sys.exit("daemon.listen host %r is missing from daemon.hostnames %r" % (host, d.get("hostnames")))
+hostnames = d.get("hostnames")
+for entry in entries:
+    host = entry.rsplit(":", 1)[0] if entry else ""
+    if not host:
+        sys.exit("daemon.listen entry %r has no host" % (entry,))
+    if host in ("127.0.0.1", "0.0.0.0", "localhost", "::1"):
+        continue
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        continue
+    except ValueError:
+        pass
+    if hostnames is True:
+        continue
+    if host not in (hostnames or []):
+        sys.exit("daemon.listen host %r is missing from daemon.hostnames %r" % (host, hostnames))
 ' "$cfg"
 
     # The daemon starts under launchd/systemd with no direnv hook, so both enabled
@@ -5331,36 +5348,72 @@ check "paseo: only config.json is tracked from ~/.paseo" \
     bash -c 'test "$(git -C "$1" ls-files hosts/mbpm3/paseo)" = "hosts/mbpm3/paseo/.paseo/config.json"' \
     _ "$DOTFILES"
 
-# Linux package (stowed by native Linux and by WSL): daemon config + systemd
-# --user unit in one os/linux/paseo stow package. The daemon listens on loopback
-# 127.0.0.1:6768 (relay off, no plugins); a WSL host's Windows desktop app
-# connects over WSL2 localhost forwarding, a native Linux host over loopback.
-_PASEO_LINUX_CFG="$DOTFILES/os/linux/paseo/.paseo/config.json"
+# WSL daemon config: os/wsl/paseo is loopback-only (127.0.0.1:6768) so the
+# Windows desktop app reaches it via WSL2 localhost forwarding; relay off, no
+# plugins. The shared os/linux/paseo package is the systemd --user unit only.
+_PASEO_WSL_CFG="$DOTFILES/os/wsl/paseo/.paseo/config.json"
 _PASEO_LINUX_UNIT="$DOTFILES/os/linux/paseo/.config/systemd/user/paseo.service"
-check "paseo (Linux): daemon config ships in os/linux/paseo" \
-    test -f "$_PASEO_LINUX_CFG"
-_check_paseo_common "paseo (Linux):" "$_PASEO_LINUX_CFG" "/home/sett/bin/paseo-agent-env"
-check "paseo (Linux): daemon listens only on 127.0.0.1:6768" \
+check "paseo (WSL): daemon config ships in os/wsl/paseo" \
+    test -f "$_PASEO_WSL_CFG"
+_check_paseo_common "paseo (WSL):" "$_PASEO_WSL_CFG" "/home/sett/bin/paseo-agent-env"
+check "paseo (WSL): daemon listens only on 127.0.0.1:6768" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if d.get("listen") != "127.0.0.1:6768":
-    sys.exit("Linux daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
-' "$_PASEO_LINUX_CFG"
-check "paseo (Linux): relay is disabled" \
+    sys.exit("WSL daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): relay is disabled" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if (d.get("relay") or {}).get("enabled") is not False:
-    sys.exit("Linux daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_LINUX_CFG"
-check "paseo (Linux): no plugins block ships in the Linux daemon config" \
+    sys.exit("WSL daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): no plugins block ships in the WSL daemon config" \
     python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
 if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
-    sys.exit("Linux config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
-' "$_PASEO_LINUX_CFG"
+    sys.exit("WSL config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
+' "$_PASEO_WSL_CFG"
+check "paseo (WSL): only config.json is tracked from os/wsl/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/paseo | sort)" = "os/wsl/paseo/.paseo/config.json"' \
+    _ "$DOTFILES"
+
+# Native Linux daemon config lives in the host layer (per-machine MagicDNS
+# name); the shared os/linux/paseo package owns the systemd unit. x13yg2
+# keeps loopback first so local clients survive tailscaled being down, and adds
+# the MagicDNS name as a second listener.
+_PASEO_X13_CFG="$DOTFILES/hosts/x13yg2/paseo/.paseo/config.json"
+check "paseo (x13yg2): daemon config ships in hosts/x13yg2/paseo" \
+    test -f "$_PASEO_X13_CFG"
+_check_paseo_common "paseo (x13yg2):" "$_PASEO_X13_CFG" "/home/sett/bin/paseo-agent-env"
+check "paseo (x13yg2): listens on loopback plus the MagicDNS tailnet name" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if d.get("listen") != "127.0.0.1:6768,x13yg2.tailc118c.ts.net:6768":
+    sys.exit("x13yg2 daemon.listen must be loopback + MagicDNS name, got %r" % (d.get("listen"),))
+' "$_PASEO_X13_CFG"
+check "paseo (x13yg2): relay is disabled" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if (d.get("relay") or {}).get("enabled") is not False:
+    sys.exit("x13yg2 daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_X13_CFG"
+check "paseo (x13yg2): no plugins block ships in the x13yg2 daemon config" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
+    sys.exit("x13yg2 config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
+' "$_PASEO_X13_CFG"
+check "paseo (x13yg2): only config.json is tracked from hosts/x13yg2/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x13yg2/paseo | sort)" = "hosts/x13yg2/paseo/.paseo/config.json"' \
+    _ "$DOTFILES"
+
 check "paseo (Linux): systemd --user unit exists and starts the mise paseo daemon" \
     test -f "$_PASEO_LINUX_UNIT"
 check_has "paseo (Linux): unit runs 'paseo daemon run --home %h/.paseo' via the mise shim" \
@@ -5369,8 +5422,8 @@ check_has "paseo (Linux): unit is Type=simple with Restart=on-failure" \
     '^Restart=on-failure$' "$_PASEO_LINUX_UNIT"
 check_has "paseo (Linux): unit installs into default.target" \
     '^WantedBy=default\.target$' "$_PASEO_LINUX_UNIT"
-check "paseo (Linux): only config.json and the systemd unit are tracked from os/linux/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/linux/paseo | sort)" = "$(printf "%s\n%s" "os/linux/paseo/.config/systemd/user/paseo.service" "os/linux/paseo/.paseo/config.json")"' \
+check "paseo (Linux): only the systemd unit is tracked from os/linux/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/linux/paseo | sort)" = "os/linux/paseo/.config/systemd/user/paseo.service"' \
     _ "$DOTFILES"
 
 # Desktop-app settings (releaseChannel, notification sound, daemon
@@ -5422,6 +5475,30 @@ check_has "up.sh: Paseo desktop settings source is os/wsl/windows/paseo" \
     'PASEO_DSK_SRC=.*paseo/desktop-settings\.json' "$DOTFILES/os/wsl/up.sh"
 check_has "up.sh: copies Paseo desktop settings idempotently (cp -f)" \
     'cp -f "\$PASEO_DSK_SRC" "\$PASEO_DSK_WIN"' "$DOTFILES/os/wsl/up.sh"
+
+# Native Linux desktop GUI: same settings contract as WSL, at
+# ~/.config/Paseo/desktop-settings.json. Own os/linux package so WSL's explicit
+# os/linux stow list never receives the Linux app's settings.
+_PASEO_DSK_LINUX="$DOTFILES/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
+check "paseo (Linux): desktop settings ship in os/linux/paseo-desktop" \
+    test -f "$_PASEO_DSK_LINUX"
+check "paseo (Linux): desktop settings match the WSL/Windows copy" \
+    cmp -s "$_PASEO_DSK_LINUX" "$_PASEO_DSK_WSL"
+check "paseo (Linux): desktop settings valid JSON, built-in daemon off, no keep-running" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+if d.get("version") != 1:
+    sys.exit("unknown schema version: %r" % (d.get("version"),))
+daemon = (d.get("settings") or {}).get("daemon") or {}
+if daemon.get("manageBuiltInDaemon") is not False:
+    sys.exit("settings.daemon.manageBuiltInDaemon must be false: %r" % (daemon,))
+if daemon.get("keepRunningAfterQuit") is not False:
+    sys.exit("settings.daemon.keepRunningAfterQuit must be false: %r" % (daemon,))
+' "$_PASEO_DSK_LINUX"
+check "paseo (Linux): only desktop-settings.json is tracked from os/linux/paseo-desktop" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/linux/paseo-desktop)" = "os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"' \
+    _ "$DOTFILES"
 
 # Shared agent launcher used by both configs (macOS /Users/sett, WSL /home/sett).
 _PAE="$DOTFILES/base/paseo/bin/paseo-agent-env"
@@ -5488,15 +5565,20 @@ check "paseo: the app's own install (skills, ~/.local/bin/paseo) is not tracked"
 # without an error — catch that here. Absent on CI, hence the skip.
 if [[ -e "$HOME/.paseo/config.json" || -L "$HOME/.paseo/config.json" ]]; then
     if grep -qi microsoft /proc/version 2>/dev/null; then
-        _PASEO_LIVE_TRACKED="$DOTFILES/os/linux/paseo/.paseo/config.json"
+        _PASEO_LIVE_TRACKED="$DOTFILES/os/wsl/paseo/.paseo/config.json"
     elif [ -e "$DOTFILES/hosts/$HOST/paseo/.paseo/config.json" ]; then
         _PASEO_LIVE_TRACKED="$DOTFILES/hosts/$HOST/paseo/.paseo/config.json"
     else
-        _PASEO_LIVE_TRACKED="$DOTFILES/os/linux/paseo/.paseo/config.json"
+        _PASEO_LIVE_TRACKED=""
     fi
-    check "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
-        bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
-        _ "$HOME/.paseo/config.json" "$_PASEO_LIVE_TRACKED"
+    if [[ -n "$_PASEO_LIVE_TRACKED" ]]; then
+        check "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
+            bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
+            _ "$HOME/.paseo/config.json" "$_PASEO_LIVE_TRACKED"
+    else
+        _skip "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
+            "no stowed daemon config for this host"
+    fi
 else
     _skip "paseo: live ~/.paseo/config.json is still the stow link (no rename-write)" \
         "no live paseo home on this host (CI)"
@@ -5529,6 +5611,16 @@ if [[ -e "$_PASEO_DSK_LIVE" || -L "$_PASEO_DSK_LIVE" ]]; then
         _ "$_PASEO_DSK_LIVE" "$_PASEO_DSK"
 else
     _skip "paseo: live desktop-settings.json is still the stow link (app rename-wrote it?)" \
+        "no live paseo desktop settings on this host (CI)"
+fi
+
+_PASEO_DSK_LINUX_LIVE="$HOME/.config/Paseo/desktop-settings.json"
+if [[ -e "$_PASEO_DSK_LINUX_LIVE" || -L "$_PASEO_DSK_LINUX_LIVE" ]]; then
+    check "paseo (Linux): live desktop-settings.json is still the stow link (app rename-wrote it?)" \
+        bash -c '[ -L "$1" ] && python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" | grep -qF "$2"' \
+        _ "$_PASEO_DSK_LINUX_LIVE" "$_PASEO_DSK_LINUX"
+else
+    _skip "paseo (Linux): live desktop-settings.json is still the stow link (app rename-wrote it?)" \
         "no live paseo desktop settings on this host (CI)"
 fi
 
@@ -5569,6 +5661,19 @@ if command -v stow >/dev/null 2>&1 && command -v fish >/dev/null 2>&1; then
             case "$out" in *"nothing to repair"*) ;; *) exit 1;; esac
             test -L "$live" || exit 1' \
         _ "$_PASEO_PROMOTE"
+    check "paseo-promote: a UI-written Linux desktop-settings file is copied into the repo and relinked" \
+        bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+            mkdir -p "$d/repo/os/linux/paseo-desktop/.config/Paseo" "$d/home/.config/Paseo"
+            git -C "$d/repo" init -q
+            tracked="$d/repo/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
+            live="$d/home/.config/Paseo/desktop-settings.json"
+            printf "%s" '\''{"version":1,"settings":{"releaseChannel":"stable"}}'\'' > "$tracked"
+            printf "%s" '\''{"version":1,"settings":{"releaseChannel":"beta"}}'\'' > "$live"
+            env HOME="$d/home" DOTFILES="$d/repo" fish --no-config -c "source $1; paseo-promote" >/dev/null 2>&1 || exit 1
+            grep -q beta "$tracked" || exit 1
+            test -L "$live" || exit 1
+            python3 -c "import os,sys; sys.exit(0 if os.path.samefile(sys.argv[1], sys.argv[2]) else 1)" "$live" "$tracked" || exit 1' \
+        _ "$_PASEO_PROMOTE"
 else
     _skip "paseo-promote: functional tests" "stow + fish not both callable in this env"
 fi
@@ -5593,6 +5698,18 @@ check "bootstrap: ensure_paseo_daemon called from main after ensure_mise" \
     bash -c 'c=$(grep -n "^ *ensure_paseo_daemon$" "$1" | tail -1 | cut -d: -f1)
         m=$(grep -n "^ *ensure_mise$" "$1" | head -1 | cut -d: -f1)
         test -n "$c" && test -n "$m" && test "$c" -gt "$m"' _ "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_desktop_linux defined" \
+    '^ensure_paseo_desktop_linux\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_desktop_linux pins the 0.22.1 deb checksum" \
+    '1704993893ce8b3cd9d76267cd703e2d7bc80c3b2d3315d3b5e96ac3685855b1' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: ensure_paseo_desktop_linux skips when dpkg says installed" \
+    'dpkg-query -W -f=.*paseo.*install ok installed' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: main calls ensure_paseo_desktop_linux" \
+    '^ *ensure_paseo_desktop_linux$' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: _ensure_paseo_config pairs Linux desktop settings" \
+    'os/linux/paseo-desktop/\.config/Paseo/desktop-settings\.json' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: _ensure_paseo_config pairs WSL config from os/wsl" \
+    'os/wsl/paseo/\.paseo/config\.json' "$DOTFILES/bootstrap.sh"
 # End-to-end for the ordering above: a plain ~/.paseo/config.json is a FATAL
 # conflict for _stow_preflight, so a run WITHOUT the backup aborts and one with
 # it proceeds. Both halves are asserted, or the test would pass on a preflight
@@ -5677,15 +5794,17 @@ else
     _skip "bootstrap: _ensure_paseo_config backs up differing desktop settings" "stow not installed"
 fi
 
-# Linux and WSL use the os/linux/paseo pair; the Windows desktop settings are
-# pushed by up.sh, so the macOS desktop-settings pair must be left alone there.
-check_full "bootstrap: _ensure_paseo_config uses os/linux config on WSL and ignores desktop settings" \
+# WSL uses the os/wsl/paseo loopback config; the Windows desktop settings are
+# pushed by up.sh, so the macOS/Linux desktop-settings pairs are ignored there.
+check_full "bootstrap: _ensure_paseo_config uses os/wsl config on WSL and ignores desktop settings" \
     bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
-        mkdir -p "$d/dotfiles/os/linux/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo"
-        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/linux/paseo/.paseo/config.json"
+        mkdir -p "$d/dotfiles/os/wsl/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/dotfiles/os/linux/paseo-desktop/.config/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo" "$d/.config/Paseo"
+        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/wsl/paseo/.paseo/config.json"
         printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
+        printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
         printf "%s" "{\"daemon\": {\"listen\": \"live-wsl\"}}" > "$d/.paseo/config.json"
         printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/Library/Application Support/Paseo/desktop-settings.json"
+        printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/.config/Paseo/desktop-settings.json"
         sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
         env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=wsl; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
         test ! -e "$d/.paseo/config.json" || exit 1
@@ -5693,6 +5812,7 @@ check_full "bootstrap: _ensure_paseo_config uses os/linux config on WSL and igno
         test -n "$b" || exit 1
         grep -q "live-wsl" "$b" || exit 1
         test -f "$d/Library/Application Support/Paseo/desktop-settings.json" || exit 1
+        test -f "$d/.config/Paseo/desktop-settings.json" || exit 1
         exit 0' _ "$DOTFILES/bootstrap.sh"
 
 # Claude Code reports turn/session events to the daemon through its hooks, but
