@@ -4758,6 +4758,33 @@ check_has "bootstrap: flatpak apps come from os/linux/flatpak.txt" \
 check_has "bootstrap: flatpak apps install by ID from flathub" \
     'flatpak install -y flathub "\$id"' "$DOTFILES/bootstrap.sh"
 
+# Behavioural, not a grep pin: the loop reads os/linux/flatpak.txt, skips
+# comments/blanks and installed IDs, and installs the rest in list order.
+# bootstrap.sh runs main on source, so the function is extracted; fake flatpak
+# logs calls, and HOME is a throwaway dir so the VSCodium link stays sandboxed.
+_FLATPAK_FN=$(mktemp)
+awk '/^ensure_flatpak_apps\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_FLATPAK_FN"
+_FLATPAK_HOME=$(mktemp -d)
+check_full "bootstrap: ensure_flatpak_apps installs only missing IDs from the list" bash -c '
+    fn="$1"; DOTFILES="$2"; HOME="$3"
+    log() { :; }; warn() { :; }
+    platform=linux
+    _calls=""
+    flatpak() {
+        case "$1 $2" in
+            "list --app") printf "com.brave.Browser\n" ;;
+            "install -y") _calls+="$4 " ;;
+        esac
+    }
+    . "$fn"
+    ensure_flatpak_apps
+    case "$_calls" in
+        "com.bitwarden.desktop com.vscodium.codium md.obsidian.Obsidian org.telegram.desktop ") ;;
+        *) echo "installed wrong set: [$_calls]"; exit 1 ;;
+    esac
+' _ "$_FLATPAK_FN" "$DOTFILES" "$_FLATPAK_HOME"
+rm -rf "$_FLATPAK_FN" "$_FLATPAK_HOME"
+
 check_has "bootstrap: graphviz and wireguard-tools wanted by command (dot/wg)" \
     'wanted=\(stow git-crypt fish tig dot pstree mosh wg' "$DOTFILES/bootstrap.sh"
 
