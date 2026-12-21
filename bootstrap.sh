@@ -568,6 +568,37 @@ _ensure_paseo_config() {
     done
 }
 
+_ensure_greentile_dir() {
+    # A GUI install of greenTile copies a plain directory into
+    # ~/.local/share/cinnamon/extensions/greenTile@carsteneu; stow cannot replace
+    # a non-empty plain directory, so _stow_preflight would abort the run. Move
+    # that directory aside and keep the bytes. That install's settings file is
+    # moved aside too: Cinnamon keeps stored values across the schema upgrade, so
+    # it would otherwise shadow the stowed settings-override.json defaults.
+    # Idempotent: an absent host package, a stow link, or an already-stowed dir
+    # (extension.js is a symlink) fall straight through.
+    [[ -n "${host:-}" && -d "$DOTFILES/hosts/$host/greentile" ]] || return 0
+    local live="$HOME/.local/share/cinnamon/extensions/greenTile@carsteneu"
+    local spices="${XDG_CONFIG_HOME:-$HOME/.config}/cinnamon/spices/greenTile@carsteneu/greenTile@carsteneu.json"
+    local backup stamp
+    [[ -d "$live" && ! -L "$live" ]] || return 0
+    [[ -L "$live/extension.js" ]] && return 0
+    stamp=$(date +%Y%m%dT%H%M%S)
+    backup="$live.pre-dotfiles-$stamp"
+    if mv "$live" "$backup"; then
+        warn "greentile: GUI-installed extension dir moved to $backup — the stowed copy replaces it"
+        if [[ -f "$spices" && ! -L "$spices" ]]; then
+            if mv "$spices" "$spices.pre-dotfiles-$stamp"; then
+                warn "greentile: settings moved to $spices.pre-dotfiles-$stamp — the override defaults apply on next load"
+            else
+                warn "greentile: could not move $spices aside — merge old hotkeys from it or reset in the GUI"
+            fi
+        fi
+    else
+        warn "greentile: could not move $live aside — stow will conflict on the next run"
+    fi
+}
+
 migrate_pi_settings_desync() {
     # 2026-10 pi-settings desync migration. The old scheme stowed
     # ~/.pi/agent/settings.json as a SYMLINK into base/pi/.pi/agent/settings.json,
@@ -717,6 +748,62 @@ apply_magpie() {
     log "magpie: syncing the live providers to the tracked template"
     if ! fish -c 'magpie-apply'; then
         warn "magpie-apply failed — run it by hand once the cause is clear"
+    fi
+    return 0
+}
+
+apply_greentile_bindings() {
+    # 2026-12 Cinnamon/greenTile apply hook (x13yg2, hosts/x13yg2/greentile).
+    # Workspace count, WM/focus hotkeys and the extension enable flag live in
+    # dconf, not in stowable files, so converge them here. greenTile's own
+    # hotkeys ride the stowed settings-override.json, not this function.
+    # Skipped wherever the Cinnamon keybinding schema is absent (GNOME, WSL, CI)
+    # or the host has no greentile package.
+    [[ -n "${host:-}" && -d "$DOTFILES/hosts/$host/greentile" ]] || return 0
+    if ! command -v gsettings >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! grep -qx 'org.cinnamon.desktop.keybindings.wm' < <(gsettings list-schemas 2>/dev/null); then
+        return 0
+    fi
+    local wm=org.cinnamon.desktop.keybindings.wm
+    local uuid='greenTile@carsteneu'
+    local cur new key i
+
+    set_key() { gsettings set "$1" "$2" "$3" || warn "greentile: gsettings set $2 failed"; }
+
+    log "greentile: applying Cinnamon workspaces and WM keybindings"
+    set_key org.cinnamon.desktop.wm.preferences num-workspaces 10
+
+    # Focus directions: greenTile's push-tile-* handlers (lib/runtime/focus.js)
+    set_key "$wm" push-tile-left "['<Alt>h']"
+    set_key "$wm" push-tile-down "['<Alt>j']"
+    set_key "$wm" push-tile-up "['<Alt>k']"
+    set_key "$wm" push-tile-right "['<Alt>l']"
+
+    # Workspaces: alt+1..9 and alt+0 for workspace 10
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if [[ $i -eq 10 ]]; then key=0; else key=$i; fi
+        set_key "$wm" "switch-to-workspace-$i" "['<Alt>$key']"
+        set_key "$wm" "move-to-workspace-$i" "['<Alt><Shift>$key']"
+    done
+
+    set_key "$wm" close "['<Alt>q', '<Alt>F4']"
+    set_key "$wm" switch-monitor "['<Alt><Control>h', '<Alt><Control>l', '<Super>p', 'XF86Display']"
+    set_key "$wm" move-to-monitor-left "['<Alt><Shift><Control>h']"
+    set_key "$wm" move-to-monitor-right "['<Alt><Shift><Control>l']"
+
+    cur=$(gsettings get org.cinnamon enabled-extensions 2>/dev/null || true)
+    if [[ -n "$cur" && "$cur" != *"$uuid"* ]]; then
+        cur="${cur#@as }"
+        cur="${cur#[}"
+        cur="${cur%]}"
+        if [[ -n "$cur" ]]; then
+            new="[$cur, '$uuid']"
+        else
+            new="['$uuid']"
+        fi
+        gsettings set org.cinnamon enabled-extensions "$new" || warn "greentile: could not enable $uuid"
     fi
     return 0
 }
@@ -1657,6 +1744,7 @@ main() {
     # it, not before the stow. stow_dir's own plain-file handling never gets the
     # chance, because the run has already aborted.
     _ensure_paseo_config
+    _ensure_greentile_dir
     _stow_preflight
 
     # 2a-bis. Clear dangling links left by dotfiles deleted since the last run
@@ -1770,6 +1858,7 @@ main() {
     apply_pi_settings
     apply_magpie
     ensure_magpie_autostart
+    apply_greentile_bindings
     ensure_paseo_daemon
 
     if [[ "$platform" == "linux" ]]; then

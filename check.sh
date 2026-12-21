@@ -355,8 +355,8 @@ stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
 check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
     "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
-check_stow "hosts/x13yg2: paseo" \
-    "$DOTFILES/hosts/x13yg2" paseo
+check_stow "hosts/x13yg2: paseo greentile" \
+    "$DOTFILES/hosts/x13yg2" paseo greentile
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -395,6 +395,74 @@ check "os/wsl/gnupg: pinentry-wsl.sh exists" \
 
 check "os/linux: awesome/ removed (dead native-Linux WM)" \
     bash -c "! test -d '$DOTFILES/os/linux/awesome'"
+
+# ── Cinnamon / greenTile (x13yg2) ───
+_GREENTILE="$DOTFILES/hosts/x13yg2/greentile/.local/share/cinnamon/extensions/greenTile@carsteneu"
+check "greentile: vendored extension.js exists" test -f "$_GREENTILE/extension.js"
+check "greentile: vendored metadata.json exists" test -f "$_GREENTILE/metadata.json"
+check "greentile: vendored settings-schema.json exists" test -f "$_GREENTILE/settings-schema.json"
+check "greentile: vendored settings-override.json exists" test -f "$_GREENTILE/settings-override.json"
+check "greentile: vendored lib/ tree exists" test -d "$_GREENTILE/lib"
+check_has "greentile: metadata pins upstream version 2.4.2" '"version": "2.4.2"' "$_GREENTILE/metadata.json"
+check_has "bootstrap: greentile hooks guard on the host package" 'hosts/\$host/greentile' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: greentile migration moves the old settings file aside" 'spices.pre-dotfiles-' "$DOTFILES/bootstrap.sh"
+check "greentile: settings-override.json maps the 8 contract hotkeys (Cinnamon sibling-key shape)" \
+    python3 -c '
+import json, sys
+o = json.load(open(sys.argv[1]))
+want = {"swapLeftHotkey": "<Alt><Shift>h", "swapDownHotkey": "<Alt><Shift>j",
+        "swapUpHotkey": "<Alt><Shift>k", "swapRightHotkey": "<Alt><Shift>l",
+        "resizeWiderHotkey": "<Alt>equal", "resizeNarrowerHotkey": "<Alt>minus",
+        "presetHotkey": "<Alt>x", "excludeHotkey": "<Alt>f"}
+for k, v in want.items():
+    e = o.get(k) or {}
+    if e.get("default") != v or e.get("override-props") is not True:
+        sys.exit("%s: %r" % (k, e))
+' "$_GREENTILE/settings-override.json"
+check_has "bootstrap: defines apply_greentile_bindings" '^apply_greentile_bindings\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: calls apply_greentile_bindings" '^[[:space:]]+apply_greentile_bindings$' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: defines _ensure_greentile_dir" '^_ensure_greentile_dir\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: calls _ensure_greentile_dir" '^[[:space:]]+_ensure_greentile_dir$' "$DOTFILES/bootstrap.sh"
+check "bootstrap: _ensure_greentile_dir call precedes _stow_preflight" \
+    bash -c 'a=$(grep -n "^[[:space:]]*_ensure_greentile_dir$" "$1" | head -1 | cut -d: -f1)
+             b=$(grep -n "^[[:space:]]*_stow_preflight$" "$1" | head -1 | cut -d: -f1)
+             [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$DOTFILES/bootstrap.sh"
+if [[ -z "${CI:-}" ]] && command -v gsettings >/dev/null 2>&1 \
+    && gsettings list-schemas 2>/dev/null | grep -qx 'org.cinnamon.desktop.keybindings.wm'; then
+    check "greentile live: Cinnamon bindings, workspaces and enable flag match the contract" \
+        python3 -c '
+import ast, subprocess, sys
+wm = "org.cinnamon.desktop.keybindings.wm"
+def get(schema, key):
+    return subprocess.run(["gsettings", "get", schema, key], check=True,
+                          capture_output=True, text=True).stdout.strip()
+want = {
+    "push-tile-left": ["<Alt>h"], "push-tile-down": ["<Alt>j"],
+    "push-tile-up": ["<Alt>k"], "push-tile-right": ["<Alt>l"],
+    "close": ["<Alt>q", "<Alt>F4"],
+    "switch-monitor": ["<Alt><Control>h", "<Alt><Control>l", "<Super>p", "XF86Display"],
+    "move-to-monitor-left": ["<Alt><Shift><Control>h"],
+    "move-to-monitor-right": ["<Alt><Shift><Control>l"],
+}
+for i in range(1, 11):
+    key = 0 if i == 10 else i
+    want["switch-to-workspace-%d" % i] = ["<Alt>%s" % key]
+    want["move-to-workspace-%d" % i] = ["<Alt><Shift>%s" % key]
+bad = []
+for k, v in want.items():
+    got = ast.literal_eval(get(wm, k))
+    if got != v:
+        bad.append("%s: %r != %r" % (k, got, v))
+if bad:
+    sys.exit("; ".join(bad))
+if get("org.cinnamon.desktop.wm.preferences", "num-workspaces") != "10":
+    sys.exit("num-workspaces != 10")
+if "greenTile@carsteneu" not in ast.literal_eval(get("org.cinnamon", "enabled-extensions")):
+    sys.exit("greenTile@carsteneu not enabled")
+'
+else
+    _skip "greentile live: Cinnamon workspaces + keybindings applied" "no Cinnamon session"
+fi
 
 _TAILSCALE_SYSTRAY="$DOTFILES/os/linux/tailscale/.config/autostart/tailscale-systray.desktop"
 check "os/linux: tailscale systray autostart entry exists" \

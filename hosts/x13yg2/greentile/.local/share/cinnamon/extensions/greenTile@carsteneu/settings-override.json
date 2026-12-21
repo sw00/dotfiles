@@ -1,0 +1,34 @@
+{
+    "swapLeftHotkey": {
+        "default": "<Alt><Shift>h",
+        "override-props": true
+    },
+    "swapDownHotkey": {
+        "default": "<Alt><Shift>j",
+        "override-props": true
+    },
+    "swapUpHotkey": {
+        "default": "<Alt><Shift>k",
+        "override-props": true
+    },
+    "swapRightHotkey": {
+        "default": "<Alt><Shift>l",
+        "override-props": true
+    },
+    "resizeWiderHotkey": {
+        "default": "<Alt>equal",
+        "override-props": true
+    },
+    "resizeNarrowerHotkey": {
+        "default": "<Alt>minus",
+        "override-props": true
+    },
+    "presetHotkey": {
+        "default": "<Alt>x",
+        "override-props": true
+    },
+    "excludeHotkey": {
+        "default": "<Alt>f",
+        "override-props": true
+    }
+}
