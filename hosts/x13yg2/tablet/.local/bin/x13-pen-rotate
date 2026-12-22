@@ -1,0 +1,52 @@
+#!/bin/sh
+# Rotate the Wacom pen with the screen. Muffin rotates the display and the
+# touchscreen from iio-sensor-proxy but not the pen
+# (cinnamon-settings-daemon#188, closed NOT_PLANNED).
+LOCK=org.cinnamon.settings-daemon.peripherals.touchscreen
+PEN='Wacom HID 5286 Pen stylus'
+ERASER='Wacom HID 5286 Pen eraser'
+
+apply() {
+    # A failed gsettings read counts as locked: never rotate the pen on its own.
+    [ "$(gsettings get "$LOCK" orientation-lock 2>/dev/null)" = false ] || return 0
+    case "$1" in
+        normal)    m='1 0 0 0 1 0 0 0 1' ;;
+        left-up)   m='0 -1 1 1 0 0 0 0 1' ;;
+        right-up)  m='0 1 0 -1 0 1 0 0 1' ;;
+        bottom-up) m='-1 0 1 0 -1 1 0 0 1' ;;
+        *) return 0 ;;
+    esac
+    for dev in "$PEN" "$ERASER"; do
+        xinput set-prop "$dev" 'Coordinate Transformation Matrix' $m 2>/dev/null
+    done
+}
+
+# Both streams merge into one FIFO: an unlock makes Muffin re-rotate from its
+# cached orientation immediately, so re-apply then too, not only on a new tilt.
+d=$(mktemp -d)
+fifo="$d/f"
+mkfifo "$fifo"
+monitor-sensor > "$fifo" &
+ms=$!
+gsettings monitor "$LOCK" orientation-lock > "$fifo" &
+gs=$!
+
+read_loop() {
+    o=normal
+    while read -r line; do
+        case "$line" in
+            *'Accelerometer orientation changed: '*) o=${line##*: }; apply "$o" ;;
+            *'Has accelerometer (orientation: '*)  o=${line#*orientation: }; o=${o%%,*}; apply "$o" ;;
+            *orientation-lock*) apply "$o" ;;
+        esac
+    done < "$fifo"
+}
+
+# The loop reads in a child so a TERM interrupts the `wait` and the trap runs;
+# a foreground read blocks the trap on dash and leaks the daemon.
+read_loop &
+lp=$!
+cleanup() { kill $lp $ms $gs 2>/dev/null; rm -rf "$d"; }
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+wait "$lp"

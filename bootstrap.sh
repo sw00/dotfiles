@@ -808,6 +808,24 @@ apply_greentile_bindings() {
     return 0
 }
 
+apply_tablet_settings() {
+    # 2026-12 Cinnamon tablet/rotation apply hook (x13yg2, hosts/x13yg2/tablet).
+    # Auto-rotation is off by default (orientation-lock=true); the pen matrix
+    # script rides the stowed autostart entry. Skipped wherever the Cinnamon
+    # touchscreen schema is absent (GNOME, WSL, CI) or the host has no tablet package.
+    [[ -n "${host:-}" && -d "$DOTFILES/hosts/$host/tablet" ]] || return 0
+    if ! command -v gsettings >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! grep -qx 'org.cinnamon.settings-daemon.peripherals.touchscreen' < <(gsettings list-schemas 2>/dev/null); then
+        return 0
+    fi
+    log "tablet: enabling Cinnamon automatic screen rotation"
+    gsettings set org.cinnamon.settings-daemon.peripherals.touchscreen orientation-lock false \
+        || warn "tablet: gsettings set orientation-lock failed"
+    return 0
+}
+
 ensure_magpie_autostart() {
     # 2026-12 magpie autostart hook (companion to apply_magpie).
     # magpie owns its service: bootstrap injects only the intent through
@@ -1859,6 +1877,7 @@ main() {
     apply_magpie
     ensure_magpie_autostart
     apply_greentile_bindings
+    apply_tablet_settings
     ensure_paseo_daemon
 
     if [[ "$platform" == "linux" ]]; then

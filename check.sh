@@ -355,8 +355,8 @@ stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
 check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
     "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
-check_stow "hosts/x13yg2: paseo greentile" \
-    "$DOTFILES/hosts/x13yg2" paseo greentile
+check_stow "hosts/x13yg2: paseo greentile tablet" \
+    "$DOTFILES/hosts/x13yg2" paseo greentile tablet
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -463,6 +463,48 @@ if "greenTile@carsteneu" not in ast.literal_eval(get("org.cinnamon", "enabled-ex
 else
     _skip "greentile live: Cinnamon workspaces + keybindings applied" "no Cinnamon session"
 fi
+
+# ── Cinnamon tablet/rotation (x13yg2) ───
+_TABLET="$DOTFILES/hosts/x13yg2/tablet"
+check "tablet: pen rotation script exists" test -x "$_TABLET/.local/bin/x13-pen-rotate"
+check "tablet: pen rotation script parses (sh -n)" \
+    sh -n "$_TABLET/.local/bin/x13-pen-rotate"
+check_full "tablet: pen rotation script shellcheck clean as POSIX sh" \
+    shellcheck -S warning -s sh "$_TABLET/.local/bin/x13-pen-rotate"
+check "tablet: pen rotation maps orientations and follows the lock" bash -c '
+    s="$1"; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; mkdir "$d/bin"
+    printf "#!/bin/sh\necho \"=== Has accelerometer (orientation: left-up, tilt: vertical)\"\necho \"    Accelerometer orientation changed: bottom-up\"\necho \"    Accelerometer orientation changed: right-up\"\necho \"    Accelerometer orientation changed: normal\"\n" > "$d/mon-all"
+    printf "#!/bin/sh\necho \"=== Has accelerometer (orientation: right-up, tilt: vertical)\"\nsleep 0.4\n" > "$d/mon-one"
+    printf "#!/bin/sh\ncase \"\$1\" in\n  get) echo \"\${LOCK_STATE-false}\" ;;\n  monitor) [ -n \"\$LOCK_DELAY\" ] && { sleep \"\$LOCK_DELAY\"; echo \"orientation-lock: \${LOCK_STATE-false}\"; }; exit 0 ;;\nesac\n" > "$d/bin/gsettings"
+    printf "#!/bin/sh\necho \"\$2|\$4 \$5 \$6 \$7 \$8 \$9 \${10} \${11} \${12}\" >> \"\$XLOG\"\n" > "$d/bin/xinput"
+    chmod +x "$d/bin/"* "$d/mon-all" "$d/mon-one"
+    # (a) one matrix per orientation change, pen then eraser
+    cp "$d/mon-all" "$d/bin/monitor-sensor"; : > "$d/log"
+    XLOG="$d/log" PATH="$d/bin:$PATH" "$s"
+    want="Wacom HID 5286 Pen stylus|0 -1 1 1 0 0 0 0 1
+Wacom HID 5286 Pen eraser|0 -1 1 1 0 0 0 0 1
+Wacom HID 5286 Pen stylus|-1 0 1 0 -1 1 0 0 1
+Wacom HID 5286 Pen eraser|-1 0 1 0 -1 1 0 0 1
+Wacom HID 5286 Pen stylus|0 1 0 -1 0 1 0 0 1
+Wacom HID 5286 Pen eraser|0 1 0 -1 0 1 0 0 1
+Wacom HID 5286 Pen stylus|1 0 0 0 1 0 0 0 1
+Wacom HID 5286 Pen eraser|1 0 0 0 1 0 0 0 1"
+    [ "$(cat "$d/log")" = "$want" ] || exit 1
+    # (b) an orientation-lock line re-applies the cached orientation
+    cp "$d/mon-one" "$d/bin/monitor-sensor"; : > "$d/log"
+    XLOG="$d/log" LOCK_DELAY=0.2 LOCK_STATE=false PATH="$d/bin:$PATH" "$s"
+    [ "$(wc -l < "$d/log")" -eq 4 ] || exit 1
+    [ "$(grep -c "|0 1 0 -1 0 1 0 0 1\$" "$d/log")" -eq 4 ] || exit 1
+    # (c) an unreadable lock counts as locked (fail closed)
+    : > "$d/log"
+    XLOG="$d/log" LOCK_DELAY=0.1 LOCK_STATE= PATH="$d/bin:$PATH" "$s"
+    [ ! -s "$d/log" ]
+' _ "$_TABLET/.local/bin/x13-pen-rotate"
+check "tablet: pen rotation autostart entry exists" \
+    test -f "$_TABLET/.config/autostart/x13-pen-rotate.desktop"
+check_has "bootstrap: defines apply_tablet_settings" '^apply_tablet_settings\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: calls apply_tablet_settings" '^[[:space:]]+apply_tablet_settings$' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: tablet hook enables Cinnamon auto-rotation" 'orientation-lock false' "$DOTFILES/bootstrap.sh"
 
 _TAILSCALE_SYSTRAY="$DOTFILES/os/linux/tailscale/.config/autostart/tailscale-systray.desktop"
 check "os/linux: tailscale systray autostart entry exists" \

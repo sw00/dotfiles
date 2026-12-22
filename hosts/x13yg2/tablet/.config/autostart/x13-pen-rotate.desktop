@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Pen rotation
+Comment=Rotate the Wacom pen with the screen (Muffin skips it)
+Exec=/home/sett/.local/bin/x13-pen-rotate
+Terminal=false
+X-GNOME-Autostart-enabled=true
