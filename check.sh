@@ -5540,7 +5540,8 @@ check "paseo (WSL): only config.json is tracked from os/wsl/paseo" \
 # Native Linux daemon config lives in the host layer (per-machine MagicDNS
 # name); the shared os/linux/paseo package owns the systemd unit. x13yg2
 # keeps loopback first so local clients survive tailscaled being down, and adds
-# the MagicDNS name as a second listener.
+# the MagicDNS name as a second listener. UI-installed plugins live in this
+# config like mbpm3's (WSL keeps its config plugin-free).
 _PASEO_X13_CFG="$DOTFILES/hosts/x13yg2/paseo/.paseo/config.json"
 check "paseo (x13yg2): daemon config ships in hosts/x13yg2/paseo" \
     test -f "$_PASEO_X13_CFG"
@@ -5558,13 +5559,6 @@ import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if (d.get("relay") or {}).get("enabled") is not False:
     sys.exit("x13yg2 daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_X13_CFG"
-check "paseo (x13yg2): no plugins block ships in the x13yg2 daemon config" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
-    sys.exit("x13yg2 config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
 ' "$_PASEO_X13_CFG"
 check "paseo (x13yg2): only config.json is tracked from hosts/x13yg2/paseo" \
     bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x13yg2/paseo | sort)" = "hosts/x13yg2/paseo/.paseo/config.json"' \

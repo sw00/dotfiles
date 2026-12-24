@@ -36,6 +36,24 @@
   "app": {
     "baseUrl": "https://app.paseo.sh"
   },
+  "pluginsEnabled": true,
+  "plugins": {
+    "genui": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/genui/8ab0c8fc-3822-4030-8492-b7bd1fd46991/node_modules/paseo-plugin-genui",
+      "enabled": true
+    },
+    "paseo-sidechat": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/paseo-sidechat/441de692-1798-4df4-b104-2129744d9245/checkout",
+      "enabled": true
+    },
+    "better-paseo": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/better-paseo/17d06cf9-f8eb-4762-80c6-34dc0750cafb/checkout",
+      "enabled": true
+    }
+  },
   "agents": {
     "providers": {
       "codex": {
