@@ -184,8 +184,8 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 
 - [ ] `skills-sync` has never run against a fresh `HOME`, so "a new machine can
       restore every skill" is still a design argument. Test it with a throwaway
-      HOME; it costs seven network installs.
-- [ ] The pins are bare `owner/repo` (seven of them), so they follow upstream's
+      HOME; it costs four network installs.
+- [ ] The pins are bare `owner/repo` (four of them), so they follow upstream's
       default branch and two hosts can hold different content. Resolve the current
       commit per source and write `owner/repo@<sha>` if that drift matters.
 - [ ] `pi-use` still carries 17 checks that no one has audited against
