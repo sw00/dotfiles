@@ -1521,11 +1521,13 @@ check_full "bootstrap: flameshot migration uninstalls the old cask only when pre
 ' _ "$_FS_MIG"
 rm -f "$_FS_MIG"
 
-# ZapFast is cask-only on macOS (author tap) and MSI-seeded on Windows:
+# ZapFast is cask-only on macOS (author tap), MSI-seeded on Windows and
+# installed from the signed plenty apt repo on native Linux:
 # microsoft/winget-pkgs has no ZapFast manifest, so it has no winget ID and
 # stays out of the PARITY loop below, which asserts one for every core desktop
 # cask. The Windows declaration is a comment in winget.txt + the pinned MSI
-# block in up.sh — guard both, or the platform parity is only a comment.
+# block in up.sh — guard both, or the platform parity is only a comment. The
+# Linux plenty repo block is guarded with the bootstrap apt guards below.
 #
 # The up.sh guards run against the zapfast BLOCK, not the whole file: a bare
 # `DisplayName` or `Get-FileHash` anywhere in up.sh would pass even with this
@@ -1815,8 +1817,9 @@ done
 # APT (bootstrap wanted array), DEB (Paseo pinned .deb), SKIP (documented
 # exclusion). Aerospace and AppCleaner are macOS-only; komorebi/whkd/Git.Git
 # are Windows-only. ZapFast has no winget manifest: its Windows side is seeded
-# by up.sh's pinned MSI block and guarded above, so no parity row is possible
-# until a manifest exists. Firefox DE is SKIP on Linux: Mint's apt Firefox
+# by up.sh's pinned MSI block and its Linux side comes from the plenty apt repo
+# (both guarded above/below), so no parity row is possible until a manifest
+# exists. Firefox DE is SKIP on Linux: Mint's apt Firefox
 # fills the secondary-browser slot, and flathub carries no Firefox.
 check "os/linux/flatpak.txt exists" test -f "$DOTFILES/os/linux/flatpak.txt"
 while IFS='|' read -r _cask _wid _linux; do
@@ -4860,11 +4863,97 @@ check_has "bootstrap: ensure_magpie defined" \
 check_has "bootstrap: ensure_magpie runs the upstream installer" \
     'usemagpie\.ai/install\.sh' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: _ensure_third_party_apt_repos defined (tailscale)" \
+check_has "bootstrap: _ensure_third_party_apt_repos defined (tailscale, plenty)" \
     '^_ensure_third_party_apt_repos\(\)' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: linux wanted carries alacritty, flameshot, docker, tailscale" \
-    'wanted\+=\(alacritty flameshot docker tailscale\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: linux wanted carries alacritty, flameshot, docker, tailscale, zapfast" \
+    'wanted\+=\(alacritty flameshot docker tailscale zapfast\)' "$DOTFILES/bootstrap.sh"
+
+# ZapFast on native Linux: no Flathub ID and the GitHub .deb has no
+# self-updater, so the official signed plenty apt repo owns install + updates.
+# The key's fingerprint is pinned and verified before anything is trusted.
+_ZAPFAST_APT=$(mktemp)
+awk '/^_ensure_third_party_apt_repos\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_ZAPFAST_APT"
+
+check_has "bootstrap: plenty repo key URL is pinned in the apt repo block" \
+    'pkgs\.plenty\.is/apt/plenty\.gpg' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo key fingerprint is pinned" \
+    'B0B95BF2B3E883399AD408210F7B5D50F63E25E8' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo key fingerprint is verified before install" \
+    'show-keys --with-colons' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo gpg check gets a throwaway homedir" \
+    'mkdir -m 700 "\$tmp/gnupg"' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo installs the key into /etc/apt/keyrings" \
+    'install -m 0644 .* /etc/apt/keyrings/plenty\.gpg' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo writes a deb822 source with Signed-By" \
+    'Signed-By: /etc/apt/keyrings/plenty\.gpg' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo skips when zapfast is installed" \
+    '! command -v zapfast >/dev/null 2>&1' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo is idempotent on an existing .sources file" \
+    '! -e /etc/apt/sources\.list\.d/plenty\.sources' "$_ZAPFAST_APT"
+check_has "bootstrap: plenty repo failure is warn-only" \
+    'warn "zapfast: plenty repo key did not verify' "$_ZAPFAST_APT"
+
+# Behavioural, not a grep pin: the fingerprint decides whether anything is
+# written. A sed copy redirects /etc and /usr/share/keyrings into a throwaway
+# root, PATH keeps only the few commands the function invokes (so `command -v
+# zapfast` is false even on a host that has ZapFast installed), and curl, gpg
+# and sudo are shell stubs. The wrong-key case must write nothing; the
+# right-key case writes the key and the deb822 source.
+_ZAPFAST_APT_D=$(mktemp -d)
+sed "s#/etc/#$_ZAPFAST_APT_D/root/etc/#g; s#/usr/share/keyrings/#$_ZAPFAST_APT_D/root/usr/share/keyrings/#g" \
+    "$_ZAPFAST_APT" > "$_ZAPFAST_APT_D/fn.sh"
+rm -f "$_ZAPFAST_APT"
+mkdir -p "$_ZAPFAST_APT_D/bin"
+for _tool in mktemp mkdir rm sed cp cat dirname grep; do
+    ln -s "$(command -v "$_tool")" "$_ZAPFAST_APT_D/bin/$_tool"
+done
+check_full "bootstrap: plenty repo installs only after its key fingerprint verifies" bash -c '
+    fn="$1"; ROOT="$2"
+    PATH="$3"
+    export PATH
+    _warns=""
+    log() { :; }
+    warn() { _warns+="$*"; }
+    rm() { command rm "$@"; }
+    gpg() {
+        printf "pub:-:255:22:0000000000000000:0:0:0:-\nfpr:::::::::%s:\n" "$FAKE_FP"
+    }
+    curl() {
+        out=""; prev=""
+        for a in "$@"; do
+            [ "$prev" = "-o" ] && out="$a"
+            prev="$a"
+        done
+        if [ -n "$out" ]; then printf "dummy-key\n" > "$out"; else printf "dummy-key\n"; fi
+    }
+    sudo() {
+        case "$1" in
+            install)
+                if [ "$2" = "-d" ]; then mkdir -p "$5"
+                else mkdir -p "$(dirname "$5")"; cp "$4" "$5"; fi ;;
+            tee) mkdir -p "$(dirname "$2")"; cat > "$2" ;;
+            rm) : ;;
+        esac
+    }
+    . "$fn"
+    FAKE_FP=0000000000000000000000000000000000000000
+    _ensure_third_party_apt_repos
+    [ ! -e "$ROOT/etc/apt/keyrings/plenty.gpg" ] || exit 1
+    [ ! -e "$ROOT/etc/apt/sources.list.d/plenty.sources" ] || exit 2
+    case "$_warns" in
+        *"plenty repo key did not verify"*) ;;
+        *) echo "missing warn: $_warns"; exit 3 ;;
+    esac
+    FAKE_FP=B0B95BF2B3E883399AD408210F7B5D50F63E25E8
+    _ensure_third_party_apt_repos
+    [ -f "$ROOT/etc/apt/keyrings/plenty.gpg" ] || exit 4
+    grep -qx "Types: deb" "$ROOT/etc/apt/sources.list.d/plenty.sources" || exit 5
+    grep -qx "URIs: https://pkgs.plenty.is/apt" "$ROOT/etc/apt/sources.list.d/plenty.sources" || exit 6
+    grep -qx "Suites: stable" "$ROOT/etc/apt/sources.list.d/plenty.sources" || exit 7
+    grep -q "^Signed-By: .*plenty.gpg$" "$ROOT/etc/apt/sources.list.d/plenty.sources" || exit 8
+' _ "$_ZAPFAST_APT_D/fn.sh" "$_ZAPFAST_APT_D/root" "$_ZAPFAST_APT_D/bin"
+rm -rf "$_ZAPFAST_APT_D"
 
 check_has "bootstrap: ensure_flatpak_apps defined (flathub on native Linux)" \
     '^ensure_flatpak_apps\(\)' "$DOTFILES/bootstrap.sh"

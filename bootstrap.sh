@@ -201,14 +201,19 @@ _detect_pkg_mgr() {
 }
 
 _ensure_third_party_apt_repos() {
-    # tailscale has no package in the distro repos: it needs its own key + source
-    # list before apt can install it. Native Linux only (WSL keeps the Windows-side
+    # Third-party apt repos, native Linux only (WSL keeps the Windows-side
     # clients, macOS uses brew). Idempotent: an existing source list or an
     # installed command is left alone; a failed fetch warns and skips so the rest
-    # of the system tools still install. VSCodium used to have an apt repo here
-    # too, but downloads.vscodium.com fails TLS verification — the app now comes
-    # from flathub (`ensure_flatpak_apps` + os/linux/flatpak.txt), and the stale
-    # source list is removed.
+    # of the system tools still install. Two apps need one:
+    # - tailscale has no package in the distro repos: its own key + source list.
+    # - zapfast has no distro package and no flathub ID, and its GitHub .deb has
+    #   no self-updater, so the signed "plenty" repo (shared with Takt) owns the
+    #   install and apt/mintupdate owns updates. The key's fingerprint is pinned
+    #   and verified before anything is trusted.
+    # VSCodium used to have an apt repo here too, but downloads.vscodium.com
+    # fails TLS verification — the app now comes from flathub
+    # (`ensure_flatpak_apps` + os/linux/flatpak.txt), and the stale source list
+    # is removed.
     local codename
     codename="$( . /etc/os-release 2>/dev/null; printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" )"
 
@@ -223,6 +228,30 @@ _ensure_third_party_apt_repos() {
         else
             warn "tailscale: could not add the official apt repo for '${codename:-unknown}' — skipping"
         fi
+    fi
+
+    if ! command -v zapfast >/dev/null 2>&1 \
+        && [[ ! -e /etc/apt/sources.list.d/plenty.sources ]]; then
+        local fp=B0B95BF2B3E883399AD408210F7B5D50F63E25E8
+        local tmp; tmp="$(mktemp -d)" || { warn "zapfast: mktemp failed — skipping"; return 0; }
+        mkdir -m 700 "$tmp/gnupg" || { warn "zapfast: could not prepare gpg homedir — skipping"; rm -rf "$tmp"; return 0; }   # gpg --show-keys refuses a missing homedir
+        if command -v gpg >/dev/null 2>&1 \
+            && curl -fsSL -o "$tmp/plenty.gpg" https://pkgs.plenty.is/apt/plenty.gpg \
+            && [[ "$(gpg --homedir "$tmp/gnupg" --batch --show-keys --with-colons \
+                    "$tmp/plenty.gpg" 2>/dev/null \
+                    | sed -n '/^pub:/{n;s/^fpr:\{9\}\([^:]*\):.*/\1/p;}')" == "$fp" ]]; then
+            if sudo install -d -m 0755 /etc/apt/keyrings \
+                && sudo install -m 0644 "$tmp/plenty.gpg" /etc/apt/keyrings/plenty.gpg \
+                && printf 'Types: deb\nURIs: https://pkgs.plenty.is/apt\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/plenty.gpg\n' \
+                    | sudo tee /etc/apt/sources.list.d/plenty.sources >/dev/null; then
+                log "zapfast: added the signed plenty apt repo"
+            else
+                warn "zapfast: could not write the plenty apt repo — skipping"
+            fi
+        else
+            warn "zapfast: plenty repo key did not verify (want $fp) — skipping"
+        fi
+        rm -rf "$tmp"
     fi
 
     if [[ -e /etc/apt/sources.list.d/vscodium.list ]]; then
@@ -293,8 +322,9 @@ _install_system_packages() {
             else
                 # native Linux: terminal, screenshots (apt beats the flatpak
                 # sandbox for Flameshot's save path), containers (macOS uses
-                # colima) and VPN (tailscale ships a third-party apt repo)
-                wanted+=(alacritty flameshot docker tailscale)
+                # colima), VPN (tailscale ships a third-party apt repo) and
+                # WhatsApp (zapfast from the signed plenty repo above)
+                wanted+=(alacritty flameshot docker tailscale zapfast)
                 if [[ "$mgr" == "apt" ]]; then
                     _ensure_third_party_apt_repos
                 fi
