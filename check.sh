@@ -2064,6 +2064,8 @@ _TS_PIN_MODEL_LIST_TRIM=5
 # Table repair: the GFM detector, the two mechanical repairs (33 no-separator and
 # 7 col-mismatch in the 2026-12-18 scan of 1,339) and the message_end wiring.
 _TS_PIN_TABLE_REPAIR=15
+# Vault-backed agent memory: path resolution, journal format, section caps, recall search.
+_TS_PIN_MEMORY=20
 _ts_suite_count() {  # <test file in lib/> <expected pass count>
     local file="$1" want="$2" out pass tests failed skipped
     out=$(cd "$DOTFILES/base/pi/.pi/agent/extensions" \
@@ -2093,8 +2095,10 @@ if [[ "$_CAN_STRIP_TS" -eq 1 ]]; then
             _ts_suite_count model-list-trim.test.ts "$_TS_PIN_MODEL_LIST_TRIM"
         check "pi: table-repair suite passes $_TS_PIN_TABLE_REPAIR/$_TS_PIN_TABLE_REPAIR (count pinned)" \
             _ts_suite_count table-repair.test.ts "$_TS_PIN_TABLE_REPAIR"
+        check "pi: memory suite passes $_TS_PIN_MEMORY/$_TS_PIN_MEMORY (count pinned)" \
+            _ts_suite_count memory.test.ts "$_TS_PIN_MEMORY"
     else
-        _defer 5
+        _defer 6
     fi
 else
     _skip "pi: publish-scan suite passes $_TS_PIN_PUBLISH_SCAN/$_TS_PIN_PUBLISH_SCAN (count pinned)" \
@@ -2107,6 +2111,8 @@ else
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
     _skip "pi: table-repair suite passes $_TS_PIN_TABLE_REPAIR/$_TS_PIN_TABLE_REPAIR (count pinned)" \
         "node build lacks --experimental-strip-types TS support (need v23+ or TS-compiled build)"
+    _skip "pi: memory suite passes $_TS_PIN_MEMORY/$_TS_PIN_MEMORY (count pinned)" \
+        "node build lacks --experimental-strip-types TS support (need v23+ or TypeScript build)"
 fi
 
 # A root-level *.test.ts would be auto-loaded as an extension; suites live in lib/.
