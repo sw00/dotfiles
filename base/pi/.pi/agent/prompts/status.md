@@ -4,6 +4,8 @@ description: Rebuild the picture after a gap — what is in flight, how fresh ea
 
 Reconstruct state before touching anything. This command reports; it changes no file and starts no work. Two questions, in this order: **what is in flight**, and **how far along is it**.
 
+State is rendered against the six stopping criteria the `/wrap-up` prompt defines — read its checklist once (`~/.pi/agent/prompts/wrap-up.md`); do not restate the definitions here. `/status` reports each criterion as it stands, with age; `/wrap-up` is the prompt that drives them to ✓.
+
 ## 1 — Where am I, and what is this session for
 
 One batched call for the cheap facts: current path and branch, `git status --short`, `git log --oneline -8` with dates, ahead/behind upstream, stashes, and `git worktree list` (or `wt list` where the repo uses it) plus, for any worktree that is not the current one, its branch and whether it is dirty with `git -C <path> status --short`. **Age every fact** — "green CI" and "green CI before the last commit" are different answers, and a resuming reader needs to know which one you gave.
@@ -25,14 +27,15 @@ Read the repo's `AGENTS.md` first. It names the issue tracker, the CI, the deplo
 - **CI** — the latest runs on this branch and on the default branch: conclusion, duration, and how old the run is relative to the last commit.
 - **Deployments** — whether the change reached the environment it was aimed at. Ask how *this* repo knows (rollout status, release tag, promote step, deploy log); never infer it from a green build, and never assume main is what is running.
 - **Long-running things** — background jobs and watchers left from the previous session (tmux panes, `ps`, or the session tail from §1), open remotes or agents, scheduled jobs that fired while you were away.
+- **Carry-over** — the repo's own record of unfinished work: `.pi/plans/` status headers and the TODO file, so criterion 5 is reported from evidence, not from silence.
 
 Mark a source you could not read as **unknown**, not as fine. A source the repo declares nothing about you skip silently: out of scope is not the same as unknown.
 
 ## 3 — Report
 
-Lead with one line of state, then progress, then what is in flight, then the next action.
+Lead with State — the goal, then the six criteria as the bullet below renders them — then progress, then what is in flight, then the next action.
 
-- **State** — repo, branch, clean or dirty, N commits ahead, and the goal in a sentence.
+- **State** — the goal in one sentence, then the six stopping criteria: ✓ / ✗ / unknown each, with the evidence and the age of that evidence — "green CI before the last commit" is a different answer from "green CI now". A ✗ names its blocker; a criterion with no readable source is **unknown**, not fine. "All six ✓" is the state in which stopping is safe.
 - **Progress** — done and verified, done but unverified, not started. Evidence, not a feeling; a percentage only when something counts it.
 - **In flight** — one line per item: what it is, where it sits, when that was true, and whether it is waiting on a human (review, approval, deploy window, credential).
 - **Next** — the single next action and whose it is: yours or theirs.

@@ -478,7 +478,8 @@ prevent regressions.
     ├── AGENTS.md                global rules (web search hygiene)
     ├── APPEND_SYSTEM.md         escalation ladder (always-on; keep lean)
     ├── agents/                  oracle, advisor, worker, worker-alt, reviewer, navigator, driver
-    ├── prompts/                 /second-opinion  (user-typed only; never model-invoked)
+    ├── prompts/                 /second-opinion, /status, /wrap-up (user-typed only;
+    │                            status renders wrap-up's six stopping criteria)
     └── extensions/
         ├── subagent/            delegation tool (loads pi's shipped example)
         ├── optional/            NOT auto-loaded; enabled by the settings template,
