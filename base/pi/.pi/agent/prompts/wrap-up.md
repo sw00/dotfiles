@@ -1,66 +1,55 @@
 ---
-description: Finish the current session — verify, commit, push, quick-fix what is small, housekeep, and leave the repo clean, level with trunk and free of carry-over. Run it explicitly as /wrap-up.
+description: Finish the current session — verify, commit, merge to trunk, apply, housekeep, and leave the repo clean and the change live. Run it explicitly as /wrap-up.
 ---
 
-Leave the repo clean, level with its trunk, and every change either merged or waiting in a branch another session can merge. Put plainly: a state you can safely stop in — close the terminal, sleep the machine, and nothing is lost, half-applied or ambiguous. Nothing here starts new work: a wrap-up that grows scope is a new session.
+Leave the repo clean, the change merged to trunk and live wherever it targets, and nothing half-done: a state you can safely stop in — close the terminal, sleep the machine, nothing lost, half-applied or ambiguous. Nothing here starts new work: a wrap-up that grows scope is a new session.
 
-**Safe to stop means all five, verified rather than assumed:**
+**Safe to stop is this checklist — six criteria, verified rather than assumed:**
 
-- The working tree is clean — nothing uncommitted, nothing stashed.
-- Local is level with upstream on a merge-able branch: `git fetch`, then 0 ahead and 0 behind on the merged branch, or a pushed branch with an open PR that merges as it stands.
-- The gate CI runs is green on the pushed commit. The fast local tier is not that gate.
-- Nothing carries over that a future session would have to rediscover. Every deferral names a trigger and the file it lives in.
-- Nothing is mid-flight on this host: no background job that must run to completion, no half-applied stow or migration, no armed gate, no interrupted git operation, and no decision that exists only in this conversation.
+1. **Clean** — working tree clean; nothing uncommitted, nothing stashed.
+2. **Merged** — level with trunk: 0 ahead, 0 behind on the merged branch. A branch or an open PR is not a pass: merge on green by way of the PR where the repo requires one, and when the repo's convention requires human review, name that as the blocker.
+3. **Green** — the gate CI runs is green at its tier locally, and green on CI for the merged commit. The fast local tier is not the gate.
+4. **Live** — the change is applied where it targets: the repo's apply, deploy or promote step has run and been read back. The repo's `AGENTS.md` names that step and how it knows the change is live. Never infer it from a green build. A repo that names no apply step skips this criterion silently; an apply path that needs approval or a window is a stop-and-name, not a silent skip.
+5. **No carry-over** — nothing a future session must rediscover. Every deferral names a trigger and the file it lives in.
+6. **Nothing mid-flight on this host** — no background job that must complete, no half-applied stow or migration, no armed gate, no interrupted git operation, no decision that exists only in this conversation.
 
-Missing one is a result to report, not something to smooth over. A local-only branch, a red trunk, a commit that only passed the fast tier, or a rebase left half-done is exactly the blocker this command exists to remove.
+Missing one is a result to report, not something to smooth over.
 
-**Budget: a handful of turns,** in this order — sweep → quickfix → verify → commit/push → housekeep → record → report. Each step gates the next, so do not reorder them. Batch independent reads into one call. A lightweight read of the diff is enough: the session already did the heavy thinking, so skip `reviewer` unless the uncommitted diff touches logic, safety, secrets or build config.
+**Budget: no new scope.** Sweep → quickfix → verify → commit/merge/apply → housekeep → record → report, in this order; each step gates the next. Batch independent reads into one call. Skip `reviewer` unless the uncommitted diff touches logic, safety, secrets or build config — the session already did the heavy thinking.
 
 ## 1 — Sweep (read-only, one call)
-`git status --short`, `git diff --stat`, `git log --oneline -5`, `git fetch` then ahead/behind, stashes, `wt list` if the repo uses worktrees, `gh pr status` if a PR is open, plus anything the session left running: background jobs, servers, watchers, scratch paths it wrote. Read the repo's own definition of green, and which tier of it gates a merge — whatever AGENTS.md names, such as `bash check.sh` in the dotfiles repo, at the tier CI runs it (there, `CHECK_FULL=1`, because the fast tier defers the behavioural checks). If the repo names nothing, say which command you used and that it is ad hoc.
+`git status --short`, `git diff --stat`, `git log --oneline -5`, `git fetch` then ahead/behind, stashes, `wt list` if the repo uses worktrees, `gh pr status` if a PR is open, plus anything the session left running: background jobs, servers, watchers, scratch paths. Read the repo's own definition of green and its apply path from `AGENTS.md`; if it names none, say which gate you used and that it is ad hoc.
 
 ## 2 — Quickfixes
-Fix, do not file. Everything the session found and left undone that you can finish in this pass gets fixed now: a review finding that names its own fix, a warning, dead code, an unused import, a doc line that is now wrong, a stale comment. A few lines in a file you already understand, settled by the check you are about to run — that is a quickfix, not a decision, so do not ask about it and do not write it down.
-Small is not a reason to defer: filing a small fix costs the next session the same reading you have already done, and the file has usually moved by then.
-Only these reach step 6: a fix that needs a decision from the user, a new dependency, a behaviour the user would notice, or a change beyond the code this session touched. Report what you fixed, and what you deferred with the one line that says why.
+Fix, do not file. Everything the session found and left undone that you can finish in this pass gets fixed now: a review finding that names its own fix, a warning, dead code, an unused import, a doc line that is now wrong, a stale comment. Only these defer: a fix needing the user's decision, a new dependency, user-visible behaviour, or a change beyond the code this session touched.
 
 ## 3 — Verify
-Run the gate against the tree you are about to commit, quickfixes included: the tier CI runs, not the one that finishes fastest. Green means the pass count too, not just exit 0.
+Run the gate at its CI tier against the tree you are about to commit, quickfixes included. Green means the pass count too, not just exit 0.
 - **Green** → commit.
-- **Red from this session's changes** → fix and run it once more.
-- **Red from pre-existing or host state** → name the failing checks, say they are untouched by this diff, and do not claim green.
+- **Red from this session's changes** → fix, run it once more.
+- **Red from pre-existing or host state** → name the failing checks, say they are untouched by this diff, do not claim green.
 
-A gate that only proves itself on the server has not been verified: after the push, watch the run once (`gh run watch <id> --exit-status`, one blocking call) and report its conclusion.
-
-## 4 — Commit and push
-- Inventory the interactive prereqs this repo has before touching the index: signing key unlocked, repo unlocked (`git-crypt status`, when the repo encrypts files), `ssh-add -l`, `gh auth status`. One missing → stop and tell the user the single command that fixes it. Never silently drop the commit.
-- One commit per coherent change; the message says why. Repo conventions win (signed commits here; fixture commits pass `git -c commit.gpgsign=false`).
-- Stage by path, never `git add -A` on a tree with unclassified files. Scan what you stage for secrets, keys and `.env` files.
-- Trunk moving under you is normal — another session's commit, not an incident. Rebase or merge, re-run the gate, then push.
-- Push the branch. If a PR exists, align its title and body with what actually landed. Merge only when asked, only on green, and never force-push a shared branch or rewrite pushed history.
-- Finish on the level check: `git fetch`, then 0 ahead and 0 behind on a merged branch, or a pushed branch with an open PR a reviewer can merge as it stands. A branch that needs more work before it merges is a blocker — say so rather than calling the session done.
+## 4 — Commit, merge, apply
+- Inventory the interactive prereqs first: signing key unlocked, repo unlocked (`git-crypt status` when it encrypts), `ssh-add -l`, `gh auth status`. One missing → stop and name the single command that fixes it. Never silently drop the commit.
+- One commit per coherent change; the message says why. Stage by path, never `git add -A` on a tree with unclassified files; scan what you stage for secrets and keys.
+- Trunk moving under you is normal: rebase or merge, re-run the gate, then push. Never force-push a shared branch or rewrite pushed history.
+- Push, then watch the run once (`gh run watch <id> --exit-status`, one blocking call, bounded). On green, merge to trunk — through the PR where the repo requires one; where review is required, that is the named blocker, never an armed merge left behind. CI red on the commit you pushed → fix or revert before handing back.
+- After the merge, watch trunk's CI once (same one-blocking-call rule), then run the repo's apply step and read it back (criterion 4). Nothing stops between merge and apply: an armed-but-unmerged state is not an outcome.
 
 ## 5 — Housekeeping
-- Delete what you created and no longer need: scratch scripts, PR body drafts, generated reports, debug logs, commented-out experiments.
-- Stop what you started: background jobs, watchers, dev servers, scheduled runs. Walk the ancestry from `$$` before any `kill` — never kill the harness or its tmux server.
-- Worktrees, where the repo uses them: `wt list`, remove the merged ones. In a stow-managed repo, re-stow if a stowed package changed — a new file is not live until `stow --restow --no-folding -d base -t ~ <pkg>`.
-- Leave alone: user data, machine caches, and another session's worktree.
-- An interrupted git operation (rebase, merge, cherry-pick, revert, bisect) is never left for next time: finish it or abort it, and say which.
-- Archive the other sessions' agents and finished worktrees, never the one you are running.
+- Delete what you created and no longer need: scratch scripts, drafts, debug logs, commented-out experiments. Leave alone user data, machine caches, and another session's worktree.
+- Stop what you started: background jobs, watchers, dev servers. Walk the ancestry from `$$` before any kill — never kill the harness or its tmux server.
+- Remove merged worktrees (`wt list` where used). An interrupted git operation is finished or aborted now, and you say which.
+- Archive other sessions' agents and finished worktrees, never the one you are running.
 
 ## 6 — Record what is left
-Strive for nothing. A carry-over is a thing the next session has to rebuild from scratch, which is the cost this command exists to remove — so every item here owes a reason it could not be a quickfix in step 2.
-- Still-moving work → `.pi/plans/<slug>.md`, with a current status header (`> **Status:** in-progress | landed (<commit>) | abandoned (<why>)`) and the next steps. Plans are never committed.
-- Analysis done, only doing left → the repo's TODO file.
-- Every deferral names a trigger: what would make someone pick it up. "Not now" with nothing that changes that is not a plan.
-- Nothing outstanding → say nothing is outstanding. Do not invent a plan to look thorough.
+Strive for nothing. A carry-over is the cost this command exists to remove, so every item owes a reason it could not be a quickfix. Still-moving work → `.pi/plans/<slug>.md` with a `> **Status:**` header and next steps; analysis done, only doing left → the repo's TODO file. Every deferral names its trigger. Nothing outstanding → say so; do not invent a plan to look thorough.
 
 ## 7 — Report
-Lead with the state: commits and hashes, push result, the gate's count and the CI conclusion, what is live on the machine, what was deleted. Then the four exit criteria, one line each — clean tree, level with trunk or a merge-able PR, gate green both locally and on CI, carry-over none or itemised with its trigger and where it lives. Then what you did not verify. Stop there; no offer to keep going.
+The report is the checklist, not prose. One line of overall state, then the six criteria — ✓ or ✗ each, with one piece of evidence each: for the positive criteria a hash, a pass count, a run id or an apply read-back; for the negative ones (clean, carry-over, mid-flight) the sweep line that proves it. Then one line for what was fixed or deferred, then what you did not verify. Stop there; no offer to keep going.
 
 ## Stops
 - Missing credential, signing key or unlocked repo → hand back with the one command that fixes it.
 - A fix that does not green the check on the second run → hand over the failing output.
-- CI red on the commit you pushed → fix it or revert it before handing back. A red trunk blocks every session, not only this one.
+- CI red on the merged commit → fix or revert before handing back. A red trunk blocks every session, not only this one.
 - Something that cannot be finished now → park it deliberately (abort the operation, revert the edit, stop the job) and name what you parked. Half-done is the one outcome that is not allowed.
-- A "while I'm here" that needs a decision → write it down, do not do it.
