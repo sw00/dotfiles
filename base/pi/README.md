@@ -188,11 +188,11 @@ extensions, and under PiG in shared mode that grant is exactly the same one —
 |------|-------|-----------|
 | `magpie/group/deepseek-v4.1-flash` | Daily driver / worker / pairing driver / web-search summaries (default) | Fast, economical Go-quota use and a strong fit for routine coding work; the only one of the two DeepSeek Flashes that takes images. Two members (Personal then Work) routed `rotate`: concurrent sessions alternate accounts for aggregate throughput, a session keeps the account that answered while its cache is warm (`stays=auto` default), and a 429/403 fails over to the other subscription. The default model, the worker/driver pins and web-search summaries all name it |
 | `magpie/group/glm-5.3` | Oracle | GLM family is preferred for reasoning escalation; low-volume oracle use justifies the fuller model. Two GLM-5.3 members routed `rotate`: concurrent reasoning-class sessions alternate Personal/Work instead of queueing behind Personal |
-| `magpie/group/glm-5.3-flash` | Pairing navigator / alternative worker | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash; its context window is overridden to 500k in `models.json` on purpose — a scout that reads a handful of files has no use for the full 1M and a shorter transcript is less diluted by its own tool output. Two GLM-5.3-Flash members routed `rotate` |
-| `magpie/group/hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 1M window, but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle. Two Hy4 members routed `rotate` |
-| `magpie/group/hy4-flash` | Reviewer / scout / summarizer | Review is a short read-only pass, so it rides the flash tier of the family the advisor rung uses (`hy4`), inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh. Two Hy4 flash members routed `rotate` |
+| `magpie/group/glm-5.3-flash` | Pairing navigator / alternative worker | Scout-and-direction work is read-only probing plus one step of planning, so the navigator rides the cheaper GLM Flash. Two GLM-5.3-Flash members routed `rotate` |
+| `magpie/group/hy4` | Second reasoning rung | Same escalation class as the oracle from the other vendor: cheaper per token than GLM-5.3 ($0.83/$2.50 vs $1.40/$4.40) on the same 983k window (the gateway's cap), but a 64k output cap and only `high` thinking. Use it as an independent second opinion, not as the oracle. Two Hy4 members routed `rotate` |
+| `magpie/group/hy4-flash` | Reviewer / scout / summarizer | Review is a short read-only pass, so it rides the flash tier of the `hy4` second reasoning rung, inside the Go subscription. It replaced GLM Flash, which had replaced Haiku (30-day retention plus a >100k-token price tier made Haiku the wrong model for review). Deliberately not the `-free` sibling: that one trains on prompts and is barred from this config by check.sh. Two Hy4 flash members routed `rotate` |
 | `claude-bridge/claude-sonnet-5-5` | Manual premium control — alternative/peer to the Oracle | Mature second opinion covered by the Claude Pro entitlement; the manual chat pick (Ctrl+P) |
-| `claude-bridge/claude-opus-5-5` | Exceptional manual escalation | Highest-quality premium control; Ctrl+P only |
+| `claude-bridge/claude-opus-5-5` | Advisor subagent / exceptional manual escalation | Independent second opinion from a different model family — the cross-family peer of the oracle: the oracle escalates inside the stack, the advisor judges it from outside. Dispatched by `/second-opinion` when the ask is independence rather than depth. Also the highest-quality premium control; Ctrl+P only. The one agent pin outside the magpie rotate groups, covered by the Claude Pro entitlement |
 
 Experimental `*-exp` models are excluded from the normal roster. Web
 summaries, when requested, use the daily-driver model. The obsolete OpenRouter
@@ -200,13 +200,19 @@ provider registration is gone, and pi holds no direct OpenCode Go credential:
 magpie (placeholder loopback key) is the only Go route, and a `claude-bridge/*`
 pick is the manual alternative when the gateway is down.
 
-`models.json` deliberately clamps three groups below the gateway's own catalog
-(which serves 1M context for all three): `deepseek-v4.1-flash` 420k
-context and 32k output, `glm-5.3` 400k and 32k, `glm-5.3-flash` 500k
-and 128k. Costs and reasoning
-levels mirror magpie's `/v1/models` catalog verbatim, so a price change upstream
-is a `models.json` edit, not runtime discovery. `check.sh` pins the three
-clamps.
+`models.json` limits follow the official specs and the vendors' own agentic
+benchmark harnesses: `deepseek-v4.1-flash` 1M context / 384k output (DeepSeek
+API docs, DeepSeek Harness at 1M), `glm-5.3` 1M / 128k (the Terminal-Bench 3.0
+and FrontierSWE runs both budget 128k output), `glm-5.3-flash` 1M / 128k (the
+HF card), and the Hy4 pair at the gateway's served 983k / 64k. Costs and
+reasoning levels mirror magpie's `/v1/models` catalog verbatim, so a price
+change upstream is a `models.json` edit, not runtime discovery. `check.sh` pins
+the numbers. Compaction `reserveTokens` per model equals that model's output
+cap — the worst case where a full-length response must still fit before
+compaction fires — which for the GLMs is exactly the 128k output budget their
+official harnesses use. The `claude-bridge` pair carries Anthropic's own
+Messages-API limits (1M context, 128K output) in the `model-list-trim`
+snapshot, pinned by its test, with the same reserve rule.
 
 ## Claude Code bridge
 
@@ -276,7 +282,8 @@ wrong paths, missing imports).
 Worker (Pro)
   ├─ uncertain about root cause / surprised by result → oracle: diagnose
   ├─ need plan before multi-file work                 → oracle: plan → .pi/plans/<slug>.md
-  ├─ oracle failed                                    → ask user (Ctrl+P to Opus)
+  ├─ oracle failed                                    → advisor: cross-family read (bridge to Opus)
+  ├─ advisor also failed                              → ask user (Ctrl+P to Opus)
   └─ after non-trivial change                         → reviewer → fix → re-review once → oracle if stuck
 ```
 
@@ -470,7 +477,7 @@ prevent regressions.
     ├── claude-bridge.json       Claude Code bridge provider + AskClaude config
     ├── AGENTS.md                global rules (web search hygiene)
     ├── APPEND_SYSTEM.md         escalation ladder (always-on; keep lean)
-    ├── agents/                  oracle, worker, worker-alt, reviewer, navigator, driver
+    ├── agents/                  oracle, advisor, worker, worker-alt, reviewer, navigator, driver
     ├── prompts/                 /second-opinion  (user-typed only; never model-invoked)
     └── extensions/
         ├── subagent/            delegation tool (loads pi's shipped example)

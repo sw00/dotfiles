@@ -46,6 +46,9 @@ test("claude-bridge is trimmed at session_start with the bridge identity and zer
   assert.equal(r.config.baseUrl, "claude-bridge");
   for (const m of r.config.models!) {
     assert.deepEqual(m.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    // Anthropic's own Messages-API limits (2026-12 docs): 1M context, 128K output.
+    assert.equal(m.contextWindow, 1000000, m.id + " contextWindow drifted");
+    assert.equal(m.maxTokens, 128000, m.id + " maxTokens drifted");
   }
 });
 

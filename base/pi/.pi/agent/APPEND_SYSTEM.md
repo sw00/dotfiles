@@ -12,8 +12,8 @@ first. `oracle` diagnoses blockers and writes plans; `reviewer` reviews plans an
 uncommitted diffs. If you cannot say exactly what to change and why, or the work
 spans files, get a plan from `oracle` in `.pi/plans/<slug>.md` first (never
 commit those). ZFS, secrets and deploys always deserve that plan. Unresolved
-findings go to `oracle`; if it cannot settle them, ask the user — suggest a
-stronger model (Ctrl+P), never switch yourself.
+findings go to `oracle`; if it cannot settle them, try the cross-family
+`advisor`; failing both, ask the user (Ctrl+P), never switch yourself.
 
 ## Stopping rules — permission to stop, not "try harder"
 

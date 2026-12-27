@@ -3618,25 +3618,46 @@ if len(ids) != len(set(ids)) or set(ids) != want:
     sys.exit("magpie models differ from template groups: missing=%r extra=%r"
              % (sorted(want - set(ids)), sorted(set(ids) - want)))
 ' "$_MAGPIE_MODELS" "$_MAGPIE_TEMPLATE"
-# The limits are policy (the gateway catalog serves 1M for all three clamps), so pin
-# the numbers rather than trusting a hand edit to keep them honest.
-check "pi models: the curated clamps and the hy4 limits hold" \
+# The limits mirror the official specs and the vendors' own agentic benchmark
+# harnesses (GLM-5.3: Terminal-Bench 3.0 / FrontierSWE at 128K output; DeepSeek
+# Harness at 1M context, 384K API output), so pin the numbers rather than
+# trusting a hand edit to keep them honest.
+check "pi models: the curated limits and the hy4 limits hold" \
     python3 -c '
 import json, sys
 provs = json.load(open(sys.argv[1])).get("providers") or {}
 groups = {m.get("id"): m for m in (provs.get("magpie") or {}).get("models") or []}
-want = {"deepseek-v4.1-flash": (420000, 32768),
-        "glm-5.3": (400000, 32768),
-        "glm-5.3-flash": (500000, 131072),
+want = {"deepseek-v4.1-flash": (1000000, 384000),
+        "glm-5.3": (1000000, 131072),
+        "glm-5.3-flash": (1000000, 131072),
         "hy4": (983040, 65536),
         "hy4-flash": (983040, 65536)}
 for base, (ctx, out) in sorted(want.items()):
     g = groups.get("group/" + base) or {}
     if (g.get("contextWindow"), g.get("maxTokens")) != (ctx, out):
-        sys.exit("%s clamp drifted: %r/%r (want %d/%d)"
+        sys.exit("%s limit drifted: %r/%r (want %d/%d)"
                  % (base, g.get("contextWindow"), g.get("maxTokens"), ctx, out))
 ' "$_MAGPIE_MODELS"
-check "pi: every agent model pin uses a rotate group" \
+# Compaction reserves are policy too: one rule covers the roster — reserve equals
+# the model's output cap (the worst case where a full response must fit before
+# compaction fires). Pin the overrides against the caps, and pin full coverage.
+check "pi: compaction reserves equal each model's output cap, all models covered" \
+    python3 -c '
+import json, sys
+models = json.load(open(sys.argv[1])).get("providers", {}).get("magpie", {}).get("models") or []
+caps = {"magpie/group/" + m["id"].replace("group/", ""): m["maxTokens"] for m in models}
+caps.update({"claude-bridge/claude-sonnet-5-5": 128000, "claude-bridge/claude-opus-5-5": 128000})
+ov = json.load(open(sys.argv[2])).get("compaction", {}).get("modelOverrides", {})
+missing = sorted(set(caps) - set(ov))
+if missing:
+    sys.exit("no reserveTokens override for: %s" % ", ".join(missing))
+for k, v in sorted(ov.items()):
+    if k not in caps:
+        sys.exit("reserve override names a model outside the roster: %s" % k)
+    if v.get("reserveTokens") != caps[k]:
+        sys.exit("%s reserve drifted: %r (want %d)" % (k, v.get("reserveTokens"), caps[k]))
+' "$DOTFILES/base/pi/.pi/agent/models.json" "$DOTFILES/base/pi/.pi/agent/settings.desired.json"
+check "pi: every magpie agent model pin uses a rotate group" \
     python3 -c '
 import glob, json, sys
 tpl = json.load(open(sys.argv[1]))
@@ -3646,13 +3667,16 @@ for f in sorted(glob.glob(sys.argv[2] + "/agents/*.md")):
     for line in open(f):
         if line.startswith("model: "):
             m = line[len("model: "):].strip()
-            if m not in rotate:
+            # claude-bridge pins are the documented exception: the advisor rides
+            # the Claude Pro entitlement, not the Go subscription. The README
+            # roster check above still requires the pin to be documented.
+            if m not in rotate and not m.startswith("claude-bridge/"):
                 bad.append(f.rsplit("/", 1)[-1] + " -> " + m)
             break
 if bad:
     sys.exit("agent pins not on a rotate group: %s" % ", ".join(bad))
 ' "$_MAGPIE_TEMPLATE" "$DOTFILES/base/pi/.pi/agent"
-check "pi: every agent model pin names a declared magpie group" \
+check "pi: every magpie agent model pin names a declared magpie group" \
     python3 -c '
 import glob, json, sys
 tpl = json.load(open(sys.argv[1]))
@@ -3662,7 +3686,7 @@ for f in sorted(glob.glob(sys.argv[2] + "/agents/*.md")):
     for line in open(f):
         if line.startswith("model: "):
             m = line[len("model: "):].strip()
-            if m not in refs:
+            if m not in refs and not m.startswith("claude-bridge/"):
                 bad.append(f.rsplit("/", 1)[-1] + " -> " + m)
             break
 if bad:

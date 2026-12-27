@@ -12,7 +12,13 @@
   ],
   "compaction": {
     "modelOverrides": {
-      "magpie/group/glm-5.3": { "reserveTokens": 250000 }
+      "magpie/group/deepseek-v4.1-flash": { "reserveTokens": 384000 },
+      "magpie/group/glm-5.3": { "reserveTokens": 131072 },
+      "magpie/group/glm-5.3-flash": { "reserveTokens": 131072 },
+      "magpie/group/hy4": { "reserveTokens": 65536 },
+      "magpie/group/hy4-flash": { "reserveTokens": 65536 },
+      "claude-bridge/claude-sonnet-5-5": { "reserveTokens": 128000 },
+      "claude-bridge/claude-opus-5-5": { "reserveTokens": 128000 }
     }
   },
   "extensions": [
