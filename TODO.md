@@ -61,6 +61,21 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   such a change — after its renames, restore the stowed models.json with
   `git checkout -- base/pi/.pi/agent/models.json` before running check.sh. Decide on the next live magpie edit.
 
+## Open — host config follow-ups
+
+- [ ] **Track x1eg2's COSMIC Caps Lock → Control remap in the repo.** The live
+  `~/.config/cosmic/com.system76.CosmicComp/v1/xkb_config` adds `ctrl:nocaps`,
+  but no tracked source or bootstrap apply function owns it (there is no cosmic
+  package yet). Trigger: next host rebuild or COSMIC keyboard edit; add a tracked
+  source + bootstrap apply function (real-file copy, like cc-safety-net) and a
+  check.sh guard.
+- [ ] **x1eg2's live pi settings use direct opencode-go for now.** The live
+  `~/.pi/agent/settings.json` is host-local and set to
+  `opencode-go/deepseek-v4.1-flash` while the tracked template still defaults to
+  magpie; magpie itself is configured by the template but not applied. Trigger:
+  configuring/activating magpie on x1eg2 or the next harness settings edit;
+  re-run `pi-settings-apply` only after magpie serves its groups.
+
 ## Deferred — judgment, not blocked
 
 - [ ] **nono rollout: steps 5–9 (2026-11-21).** Steps 1–4 are staged in this commit
