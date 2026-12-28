@@ -37,8 +37,9 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   `opencode-go-personal/<model>` then `opencode-go-work/<model>` with
   `routing: rotate`; pi's default is `magpie/group/deepseek-v4.1-flash`
   and `enabledModels` is those five groups
-  (`base/pi/.pi/agent/settings.desired.json`). pi is logged out of the
-  direct `opencode-go` provider (2026-12), so a `claude-bridge/*` pick is the
+  (`base/pi/.pi/agent/settings.desired.json`). x1eg2 still has a direct
+  `opencode-go` login (`pi auth check --provider opencode-go` ready 2026-12-28),
+  so pi and Paseo also register those rows; a `claude-bridge/*` pick is the
   terminal route. Requests have been served by
   Personal and both direct providers answered 200, but no exhausted quota has
   forced a Personal -> Work spill. A 2026-12-17 stub drill (a local 429/403 stub
@@ -69,12 +70,12 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   package yet). Trigger: next host rebuild or COSMIC keyboard edit; add a tracked
   source + bootstrap apply function (real-file copy, like cc-safety-net) and a
   check.sh guard.
-- [ ] **x1eg2's live pi settings use direct opencode-go for now.** The live
-  `~/.pi/agent/settings.json` is host-local and set to
-  `opencode-go/deepseek-v4.1-flash` while the tracked template still defaults to
-  magpie; magpie itself is configured by the template but not applied. Trigger:
-  configuring/activating magpie on x1eg2 or the next harness settings edit;
-  re-run `pi-settings-apply` only after magpie serves its groups.
+- [ ] **x1eg2 still holds a direct `opencode-go` login.** `pi auth check
+  --provider opencode-go` is ready (2026-12-28) while live settings and magpie
+  are converged on the magpie groups; pi registers 34 direct opencode-go rows,
+  so Paseo's selector exposes them too. Log out with
+  `pi auth logout opencode-go` if only the 5 magpie groups + 2 claude-bridge
+  rows should show. Trigger: next Paseo model picker or model-list-trim edit.
 
 ## Deferred — judgment, not blocked
 
