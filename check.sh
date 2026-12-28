@@ -1716,6 +1716,35 @@ check_has "bootstrap: wires both filter directions" \
 check_has "bootstrap: runs the wiring unconditionally (repairs an unlocked clone)" \
     '^    _ensure_worktree_git_crypt_filters$' "$DOTFILES/bootstrap.sh"
 
+# The PATH wrapper covers every OTHER repo: base/git/bin/git-crypt shadows the
+# system binary and rewires the repo it is init'ed/unlocked in, so dotfiles
+# needs no repo list. Needs the git-crypt binary but not this clone's key, so it
+# is gated on the binary alone (CI has neither; this clone has both).
+check "git-crypt: PATH wrapper present and executable" \
+    test -x "$DOTFILES/base/git/bin/git-crypt"
+
+check "git-crypt: PATH wrapper parses (sh -n)" \
+    sh -n "$DOTFILES/base/git/bin/git-crypt"
+
+if command -v git-crypt >/dev/null 2>&1; then
+    check "git-crypt: wrapper wires a fresh init to the worktree shim" \
+        bash -c '
+            set -u
+            repo=$(mktemp -d) || exit 1
+            trap "rm -rf \"$repo\"" EXIT
+            git init -q "$repo" && cd "$repo" || exit 1
+            printf "f filter=git-crypt diff=git-crypt\\n" > .gitattributes
+            git add .gitattributes
+            git -c commit.gpgsign=false commit -qm init >/dev/null
+            "$1" init >/dev/null 2>&1 || exit 1
+            [ "$(git config --local --get filter.git-crypt.smudge)" = "\"$2\" smudge" ] || exit 1
+            [ "$(git config --local --get filter.git-crypt.clean)" = "\"$2\" clean" ] || exit 1
+        ' _ "$DOTFILES/base/git/bin/git-crypt" "$DOTFILES/base/git/bin/git-crypt-filter"
+else
+    _skip "git-crypt: wrapper wires a fresh init to the worktree shim" \
+        "no git-crypt binary on this host"
+fi
+
 if head -c 10 "$DOTFILES/secrets/leak-patterns" 2>/dev/null | grep -aq GITCRYPT; then
     _skip "git-crypt: both filters point at the worktree shim" \
         "locked clone (CI has no git-crypt key)"

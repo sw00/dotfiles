@@ -12,7 +12,10 @@
 # ("clean filter 'git-crypt' failed"). The `-d <main>/git-crypt/keys` test is
 # defence in depth: only a git dir that really holds this repo's key is borrowed.
 #
-# Wired per-clone by _ensure_worktree_git_crypt_filters() in bootstrap.sh:
+# Wired into a repo by the git-crypt PATH wrapper (base/git/bin/git-crypt) after
+# that repo's init/unlock — the primary wiring for every repo. _ensure_worktree_git_crypt_filters()
+# in bootstrap.sh additionally covers the dotfiles clone and repairs clones
+# unlocked before the wrapper existed:
 #   filter.git-crypt.smudge = "<repo>/base/git/bin/git-crypt-filter" smudge
 #   filter.git-crypt.clean  = "<repo>/base/git/bin/git-crypt-filter" clean
 # The shim is named by ABSOLUTE path so git finds it whatever PATH it inherits

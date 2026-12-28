@@ -1701,6 +1701,11 @@ with open(sys.argv[1], 'rb') as f:
 # in the new tree). Idempotent and UNCONDITIONAL: a clone unlocked in an earlier
 # run skips 1a's unlock entirely and is exactly the one that needs repairing,
 # since a bare `git-crypt unlock` writes the plain "git-crypt" values back.
+# Primary wiring for every OTHER repo is the ~/bin/git-crypt PATH wrapper
+# (base/git/bin/git-crypt): it rewires whichever repo it is init'ed/unlocked in,
+# so dotfiles carries no repo list. This function stays as the repair path for
+# THIS clone unlocked by a process whose PATH skipped ~/bin (e.g. a daemon), and
+# for a clone unlocked before the wrapper existed.
 _ensure_worktree_git_crypt_filters() {
     local gd shim
     # --git-common-dir, not --absolute-git-dir: DOTFILES could itself be a linked

@@ -1,0 +1,72 @@
+#!/bin/sh
+# git-crypt wrapper: wires every repo it is init'ed or unlocked in with the
+# worktree-safe filters. Stock git-crypt writes filter config that resolves the
+# key at <git-dir>/git-crypt/keys — a path a linked worktree's git dir
+# (.git/worktrees/<n>) does not have, so `git worktree add` dies in the smudge
+# filter (AGWA/git-crypt #105, unfixed in 0.8.0). After a successful init/unlock
+# this sets BOTH filter directions of THAT repo to the git-crypt-filter shim
+# beside it, resolved through $0's stow symlinks to the canonical repo path
+# (GOTCHAS §git-crypt trap 3: the config must name an absolute path that does not
+# depend on the launching process's PATH). Dotfiles learns nothing about which
+# repos exist; a clone unlocked by a process whose PATH skips ~/bin misses this —
+# the dotfiles clone is repaired by the next bootstrap run, any other repo needs
+# another unlock with ~/bin on PATH.
+set -u
+
+# Resolve a path through its symlink chain (POSIX; macOS readlink has no -f).
+resolve() {
+    _rp=$1
+    while [ -L "$_rp" ]; do
+        _rl=$(readlink "$_rp")
+        case $_rl in
+            /*) _rp=$_rl ;;
+            *) _rp=$(dirname "$_rp")/$_rl ;;
+        esac
+    done
+    _rd=$(cd "$(dirname "$_rp")" && pwd -P)
+    printf '%s/%s\n' "$_rd" "$(basename "$_rp")"
+}
+
+self=$(resolve "$0")
+shim=$(dirname "$self")/git-crypt-filter
+
+# First PATH hit whose resolved path is not this wrapper. Compare RESOLVED
+# files, not directories: another PATH entry may symlink to this wrapper under
+# a different directory, and a directory-only comparison would exec it again —
+# an exec loop (measured).
+real=
+oldifs=$IFS
+IFS=:
+for d in $PATH
+do
+    [ -n "$d" ] || d=.
+    [ -x "$d/git-crypt" ] || continue
+    cand=$(resolve "$d/git-crypt")
+    [ "$cand" = "$self" ] && continue
+    real=$cand
+    break
+done
+IFS=$oldifs
+[ -n "$real" ] || {
+    echo "git-crypt wrapper: no real git-crypt found on PATH" >&2
+    exit 127
+}
+
+case ${1:-} in
+init | unlock)
+    "$real" "$@" || exit $?
+    # Measured: init AND unlock both overwrite the filter config with stock
+    # values naming whatever binary path they were invoked as — so set both
+    # directions unconditionally, after the binary succeeds.
+    if git config --local filter.git-crypt.smudge "\"$shim\" smudge" &&
+        git config --local filter.git-crypt.clean "\"$shim\" clean"
+    then
+        echo "git-crypt: worktree-safe filters wired ($shim)" >&2
+    else
+        echo "git-crypt: WARNING could not wire worktree-safe filters" >&2
+    fi
+    ;;
+*)
+    exec "$real" "$@"
+    ;;
+esac
