@@ -986,6 +986,13 @@ section "Git config  [GREEN]"
 check "ssh: no private key tree tracked in the repo" \
     test ! -e "$DOTFILES/secrets/ssh"
 
+# The per-device private key is id_ecdsa; ssh must try it even where a Host
+# block names another IdentityFile.
+check_has \
+    "ssh/config: default identity is ~/.ssh/id_ecdsa" \
+    '^ *IdentityFile ~/\.ssh/id_ecdsa$' \
+    "$DOTFILES/base/ssh/.ssh/config"
+
 # SSH config must not contain duplicate Host stanzas
 check "ssh/config.d/lan.conf: no duplicate Host entries" bash -c "
     dupes=\$(grep -hE '^Host ' '$DOTFILES/base/ssh/.ssh/config.d/lan.conf' \
