@@ -118,9 +118,9 @@ paths live in `docs/TILING.md` — read it before changing either config.
   can't expire mid-run — bootstrap's privileged phase (`_ensure_wsl_conf`)
   installs `/etc/wsl.conf` while the ticket is alive, then up.sh's
   winget/fonts/VSCodium can outlast it. No-op if
-  `sudo -n true` already succeeds. **Non-TTY (e.g. run from pi, no cached
-  ticket): `sudo -v` aborts the whole script** — do the stow steps by hand (no
-  sudo) and leave `ensure_system_tools`/`up.sh` for a real terminal.
+  `sudo -n true` already succeeds. **Non-TTY with no cached ticket (e.g. from
+  pi): privileged steps skip with a warning**, phase 2 still runs, and the
+  skipped list exits 1; a cached ticket runs fully.
 
 ## Capture tiers
 

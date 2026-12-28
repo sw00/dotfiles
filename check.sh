@@ -1528,6 +1528,171 @@ check_has "bootstrap: _ensure_wsl_gpg writes gpg-agent.conf (moved from up.sh)" 
 check_has "bootstrap: _ensure_wsl_gpg defined" \
     '_ensure_wsl_gpg' "$DOTFILES/bootstrap.sh"
 
+# Non-sudo bootstrap split: an unattended run (no tty, no cached ticket) skips
+# privileged work visibly, still runs phase 2, and exits non-zero instead of
+# aborting before stow/apply/daemon steps.
+_SUDO_FN=$(mktemp)
+awk '/^ensure_sudo\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_SUDO_FN"
+if [[ $EUID -eq 0 ]]; then
+    _skip "bootstrap: ensure_sudo skips privileged work with no tty and no ticket" "running as root"
+else
+    check_full "bootstrap: ensure_sudo skips privileged work with no tty and no ticket" bash -c '
+        fn="$1"
+        _has_tty() { return 1; }
+        _proc_start() { echo 1; }
+        _cleanup_sudo() { :; }
+        _warns=""
+        warn() { _warns+="$*"; }
+        log() { :; }
+        err() { echo "err called: $*" >&2; exit 99; }
+        sudo() { return 1; }
+        _SUDO_OK=0; _SUDO_PID=""
+        . "$fn"
+        if ensure_sudo; then exit 1; fi
+        [ "${_SUDO_OK:-x}" = 0 ] || exit 2
+        [ -z "$_SUDO_PID" ] || exit 3
+        case "$_warns" in *"no terminal"*) ;; *) exit 4 ;; esac
+    ' _ "$_SUDO_FN"
+fi
+if [[ $EUID -eq 0 ]]; then
+    _skip "bootstrap: ensure_sudo succeeds with a tty and a sudo -v password" "running as root"
+else
+    check_full "bootstrap: ensure_sudo succeeds with a tty and a sudo -v password" bash -c '
+        fn="$1"
+        _has_tty() { return 0; }
+        _proc_start() { echo 1; }
+        _cleanup_sudo() { :; }
+        warn() { :; }
+        log() { :; }
+        err() { echo "err called: $*" >&2; exit 99; }
+        sudo() {
+            case "$*" in
+                "-n true") return 1 ;;
+                "-v") return 0 ;;
+                "-v -n") return 1 ;;
+            esac
+            return 1
+        }
+        _SUDO_OK=0; _SUDO_PID=""
+        . "$fn"
+        ensure_sudo || exit 1
+        [ "${_SUDO_OK:-x}" = 1 ] || exit 2
+        kill "$_SUDO_PID" 2>/dev/null || true
+    ' _ "$_SUDO_FN"
+fi
+rm -f "$_SUDO_FN"
+
+_REPORT_FN=$(mktemp)
+awk '/^_report_privileged_skips\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_REPORT_FN"
+check_full "bootstrap: _report_privileged_skips names skipped steps and returns 1" bash -c '
+    fn="$1"
+    _warns=""
+    warn() { _warns+="$*|"; }
+    log() { :; }
+    . "$fn"
+    _PRIV_SKIPPED=()
+    _report_privileged_skips || exit 1
+    [ -z "$_warns" ] || exit 2
+    _PRIV_SKIPPED=("system packages" "Paseo desktop .deb")
+    if _report_privileged_skips; then exit 3; fi
+    case "$_warns" in *"system packages"*) ;; *) exit 4 ;; esac
+    case "$_warns" in *"Paseo desktop .deb"*) ;; *) exit 5 ;; esac
+' _ "$_REPORT_FN"
+rm -f "$_REPORT_FN"
+
+# End-to-end on main(): privileged steps are skipped and listed with a
+# non-zero exit when ensure_sudo fails, and run normally when it succeeds.
+_SUDO_MAIN=$(mktemp)
+_SUDO_MAIN_TMP=$(mktemp -d)
+sed '/^main "\$@"$/d' "$DOTFILES/bootstrap.sh" > "$_SUDO_MAIN"
+check_full "bootstrap: main gates system packages on ensure_sudo and reports skips" bash -c '
+    fn="$1"; d="$2"
+    mkdir -p "$d/dotfiles"
+    export HOME="$d" DOTFILES="$d/dotfiles"
+    . "$fn"
+    detect_platform() { echo linux; }
+    normalize_hostname() { echo h; }
+    _repo_is_locked() { return 1; }
+    _ensure_worktree_git_crypt_filters() { :; }
+    _install_system_packages() { echo ran >> "$d/calls"; }
+    stow() { :; }
+    _ensure_paseo_config() { :; }; _ensure_greentile_dir() { :; }
+    _stow_preflight() { :; }; _prune_dangling_stow_links() { :; }
+    stow_dir() { :; }; _ensure_ccsn_config() { :; }
+    migrate_pi_settings_desync() { :; }
+    ensure_fisher() { :; }; ensure_mise() { :; }; ensure_pi() { :; }
+    ensure_claude() { :; }; ensure_magpie() { :; }
+    ensure_paseo_desktop_linux() { :; }; ensure_flatpak_apps() { :; }
+    ensure_vscodium_extensions() { :; }; ensure_tmux_plugins() { :; }
+    ensure_bolt() { :; }; ensure_variant_default() { :; }
+    apply_pi_settings() { :; }; apply_magpie() { :; }
+    ensure_magpie_autostart() { :; }; apply_greentile_bindings() { :; }
+    apply_tablet_settings() { :; }; apply_flameshot_bindings() { :; }
+    ensure_flameshot_autostart() { :; }; ensure_paseo_daemon() { :; }
+    ensure_nerd_font() { :; }
+    ensure_sudo() { _SUDO_OK=0; return 1; }
+    rc=0
+    ( main >"$d/out1" 2>"$d/err1" ) || rc=$?
+    [ "$rc" -ne 0 ] || { echo "expected non-zero exit, got $rc"; cat "$d/out1" "$d/err1"; exit 1; }
+    [ ! -e "$d/calls" ] || { echo "system packages ran without sudo"; exit 2; }
+    grep -qi "skipped" "$d/err1" || { echo "no skipped report"; cat "$d/err1"; exit 3; }
+    grep -q "bootstrap complete" "$d/out1" && { echo "claimed complete"; exit 4; }
+    ensure_sudo() { _SUDO_OK=1; return 0; }
+    rc=0
+    ( main >"$d/out2" 2>"$d/err2" ) || rc=$?
+    [ "$rc" -eq 0 ] || { echo "control run exited $rc"; cat "$d/out2" "$d/err2"; exit 5; }
+    grep -qx "ran" "$d/calls" || { echo "system packages did not run with sudo"; exit 6; }
+    grep -q "bootstrap complete" "$d/out2" || { echo "missing completion line"; exit 7; }
+    grep -qi "skipped" "$d/err2" && { echo "reported skips on a full run"; exit 8; }
+    exit 0
+' _ "$_SUDO_MAIN" "$_SUDO_MAIN_TMP"
+rm -rf "$_SUDO_MAIN" "$_SUDO_MAIN_TMP"
+
+_PASEO_DESK_FN=$(mktemp)
+_PASEO_DESK_TMP=$(mktemp -d)
+awk '/^ensure_paseo_desktop_linux\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_PASEO_DESK_FN"
+check_full "bootstrap: ensure_paseo_desktop_linux skips without sudo and records it" bash -c '
+    fn="$1"; d="$2"
+    . "$fn"
+    platform=linux
+    _SUDO_OK=0
+    _PRIV_SKIPPED=()
+    _warns=""
+    warn() { _warns+="$*|"; }
+    log() { :; }
+    dpkg-query() { return 1; }
+    uname() { echo x86_64; }
+    curl() { touch "$d/curl-called"; return 42; }
+    apt-get() { :; }
+    sha256sum() { :; }
+    ensure_paseo_desktop_linux || exit 1
+    [ "${#_PRIV_SKIPPED[@]}" -ge 1 ] || exit 2
+    case "$_warns" in *[Ss]udo*) ;; *) exit 3 ;; esac
+    [ ! -e "$d/curl-called" ] || exit 4
+' _ "$_PASEO_DESK_FN" "$_PASEO_DESK_TMP"
+rm -rf "$_PASEO_DESK_FN" "$_PASEO_DESK_TMP"
+
+check "bootstrap: main gates linux system-package install behind ensure_sudo" bash -c '
+    awk "
+        /^main\(\)/ { m=1 }
+        m && /linux\|wsl\)/ { b=1 }
+        b && /if ensure_sudo; then/ { g=1 }
+        b && /_install_system_packages/ { f=(g?1:0); exit }
+        b && /;;/ { exit }
+        END { exit (f?0:1) }
+    " "$1"
+' _ "$DOTFILES/bootstrap.sh"
+check "bootstrap: ensure_paseo_desktop_linux checks _SUDO_OK before sudo apt-get" bash -c '
+    awk "/^ensure_paseo_desktop_linux\(\)/,/^}$/" "$1" | awk "
+        /_SUDO_OK/ { g=1 }
+        /sudo apt-get install/ { f=g; exit }
+        END { exit (f?0:1) }
+    "
+' _ "$DOTFILES/bootstrap.sh"
+check "bootstrap: ensure_sudo does not call err (skips instead of aborting)" bash -c '
+    ! awk "/^ensure_sudo\(\)/,/^}$/" "$1" | grep -qE "(^|[^[:alnum:]_])err "
+' _ "$DOTFILES/bootstrap.sh"
+
 check_has "mise: shellcheck declared" \
     'shellcheck' "$MISE_CFG"
 

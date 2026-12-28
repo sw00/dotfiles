@@ -4,8 +4,9 @@
 # then symlinks configs via GNU stow.
 #
 # Phases:
-#   1. Privileged gate — all interactive steps frontloaded (fail fast)
-#   2. Non-interactive — zero prompts, zero sudo
+#   1. Privileged gate — prompts when a terminal is available; skips and
+#      records privileged steps when it is not (no tty and no cached ticket)
+#   2. Non-interactive — zero prompts; sudo only via phase 1's kept-alive ticket
 #   3. Windows-side setup (WSL only)
 #   4. Final report
 
@@ -35,27 +36,34 @@ err()  { printf '\033[1;31m==>\033[0m %b\n' "$*" >&2; exit 1; }
 # *incarnation*: a recycled PID gets a different one.
 _proc_start() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
 _SUDO_PID=""
+_SUDO_OK=0
+_PRIV_SKIPPED=()
 _cleanup_sudo() {
     [[ -n "$_SUDO_PID" ]] && kill "$_SUDO_PID" 2>/dev/null || true
 }
+_has_tty() { [[ -t 0 ]] || ( : <>/dev/tty ) 2>/dev/null; }
 ensure_sudo() {
-    # Already running under fakeroot / container?  No sudo needed.
-    if [[ $EUID -eq 0 ]]; then return 0; fi
+    # Returns 0 when privileged work may run (root, cached ticket, or a real
+    # terminal answered sudo -v), 1 when this run has no terminal to ask on.
+    # A 1 leaves phase 2/3/4 to converge everything unprivileged and names the
+    # skipped steps at the end — do NOT abort before stow/apply/daemon steps.
+    if [[ $EUID -eq 0 ]]; then _SUDO_OK=1; return 0; fi
     trap _cleanup_sudo EXIT
 
     if sudo -n true 2>/dev/null; then
         log "sudo ticket already valid — keeping it alive for this run"
     else
-        # No ticket, so a password is required.  Fail fast when there is no
-        # terminal to ask on (redirected/unattended run) rather than blocking
-        # on a prompt that can never be answered: sudo reads /dev/tty if it can
-        # open it, else stdin — neither means nobody is there to type.
-        if [[ ! -t 0 ]] && ! ( : <>/dev/tty ) 2>/dev/null; then
-            err "sudo needs a password but this run has no terminal to prompt on.\n\n  Prime the ticket from a real terminal first:  sudo -v\n  then re-run bootstrap.sh (a cached ticket is kept alive for the whole run)."
+        # No ticket, so a password is required.  Skip rather than block on a
+        # prompt nobody can answer: sudo reads /dev/tty if it can open it, else
+        # stdin — neither means nobody is there to type.
+        if ! _has_tty; then
+            warn "sudo needs a password but this run has no terminal to prompt on — skipping privileged steps"
+            return 1
         fi
         log "sudo required — entering password (will be cached for this session)"
-        sudo -v
+        sudo -v || return 1
     fi
+    _SUDO_OK=1
 
     # Background loop: keep the ticket alive as long as this script runs, and bow
     # out if the script is gone — a SIGKILLed bootstrap leaves no trap to stop it.
@@ -78,6 +86,17 @@ ensure_sudo() {
         done
     ) >/dev/null 2>&1 &
     _SUDO_PID=$!
+}
+
+_report_privileged_skips() {
+    [[ ${#_PRIV_SKIPPED[@]} -gt 0 ]] || return 0
+    warn "bootstrap incomplete — privileged steps skipped:"
+    local step
+    for step in "${_PRIV_SKIPPED[@]}"; do
+        warn "  - $step"
+    done
+    warn "finish from a terminal: sudo -v, then ./bootstrap.sh"
+    return 1
 }
 
 detect_platform() {
@@ -1084,6 +1103,11 @@ ensure_paseo_desktop_linux() {
     local deb="Paseo-${ver}-amd64.deb"
     local sha=1704993893ce8b3cd9d76267cd703e2d7bc80c3b2d3315d3b5e96ac3685855b1
     local url="https://github.com/getpaseo/paseo/releases/download/v${ver}/${deb}"
+    if [[ "${_SUDO_OK:-0}" != 1 ]]; then
+        warn "paseo desktop: no sudo in this run — skipping $deb install"
+        _PRIV_SKIPPED+=("Paseo desktop $deb (sudo apt install ./$deb)")
+        return 0
+    fi
     local tmp; tmp="$(mktemp -d)" || { warn "paseo desktop: mktemp failed — skipping"; return 0; }
     if ! curl -fsSL -o "$tmp/$deb" "$url"; then
         warn "paseo desktop: download failed — install by hand from $url"
@@ -1935,15 +1959,23 @@ main() {
             _install_system_packages "$platform"
             ;;
         linux|wsl)
-            # One sudo prompt gates all privileged work.
-            ensure_sudo
-            # Single batched install: stow, git-crypt, fish, and all system tools
-            # that mise cannot provide.
-            _install_system_packages "$platform"
-            # WSL: install /etc/wsl.conf (moved here from up.sh so up.sh runs
-            # root-free, and so wsl.conf is in place before the rest of bootstrap).
-            if [[ "$platform" == "wsl" ]]; then
-                _ensure_wsl_conf
+            if ensure_sudo; then
+                # Single batched install: stow, git-crypt, fish, and all system tools
+                # that mise cannot provide.
+                _install_system_packages "$platform"
+                # WSL: install /etc/wsl.conf (moved here from up.sh so up.sh runs
+                # root-free, and so wsl.conf is in place before the rest of bootstrap).
+                if [[ "$platform" == "wsl" ]]; then
+                    _ensure_wsl_conf
+                fi
+            else
+                _PRIV_SKIPPED+=("system packages (apt/dnf/pacman), third-party apt repos, docker group")
+                if [[ "$platform" == "wsl" ]]; then
+                    _PRIV_SKIPPED+=("/etc/wsl.conf")
+                fi
+                # Without stow nothing in phase 2 can converge — stop clearly.
+                command -v stow >/dev/null 2>&1 \
+                    || err "stow is not installed and sudo was skipped — run 'sudo -v' in a terminal, then ./bootstrap.sh"
             fi
             ;;
     esac
@@ -2093,6 +2125,10 @@ main() {
     # ═══════════════════════════════════════════════════════════════════════
     # PHASE 4: FINAL REPORT
     # ═══════════════════════════════════════════════════════════════════════
+    if ! _report_privileged_skips; then
+        log "bootstrap incomplete — non-privileged phases finished (see skipped steps above)"
+        exit 1
+    fi
     log "bootstrap complete"
     log "next steps:"
     log "  1. Start a new shell (or: exec fish) to pick up Fish config"
