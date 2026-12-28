@@ -353,8 +353,8 @@ section "Stow integrity — Linux stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/linux: alacritty paseo tailscale paseo-desktop environment" \
-    "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop environment
+check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
+    "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
 
 # Graphical sessions and non-fish shells need mise shims on PATH; alacritty's
 # configured terminal.shell is bare tmux, which only exists as a mise shim.
@@ -367,6 +367,23 @@ check "os/linux: tmux wrapper exists" test -f "$_TMUX_WRAP"
 check "os/linux: tmux wrapper is executable" test -x "$_TMUX_WRAP"
 check "os/linux: tmux wrapper execs the mise shim" \
     grep -qF 'exec "$HOME/.local/share/mise/shims/tmux" "$@"' "$_TMUX_WRAP"
+check "os/linux: environment source is not stowed (real-file apply)" \
+    test -f "$DOTFILES/os/linux/environment/.stow-local-ignore"
+check_has "bootstrap: apply_linux_environment defined" \
+    '^apply_linux_environment\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: apply_linux_environment installs the environment.d copy" \
+    'environment\.d/10-mise-path\.conf' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: apply_linux_environment installs the tmux wrapper" \
+    '\.local/bin/tmux' "$DOTFILES/bootstrap.sh"
+check "bootstrap: main calls apply_linux_environment" \
+    bash -c 'grep -qE "^ *apply_linux_environment$" "$1"' _ "$DOTFILES/bootstrap.sh"
+if [[ -e "$HOME/.config/environment.d/10-mise-path.conf" || -L "$HOME/.config/environment.d/10-mise-path.conf" ]]; then
+    check "os/linux: live environment.d config is a real file (generator ignores symlinks)" \
+        bash -c '[ ! -L "$1" ]' _ "$HOME/.config/environment.d/10-mise-path.conf"
+else
+    _skip "os/linux: live environment.d config is a real file (generator ignores symlinks)" \
+        "no live environment.d config on this host (CI)"
+fi
 
 check_has "bootstrap: apply_cosmic_default_terminal defined" \
     '^apply_cosmic_default_terminal\(\)' "$DOTFILES/bootstrap.sh"

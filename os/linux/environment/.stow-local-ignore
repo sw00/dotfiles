@@ -1,0 +1,7 @@
+# os/linux/environment is tracked SOURCE, not a stow package.
+# systemd's environment.d generator ignores symlinked config files (measured:
+# a stowed 10-mise-path.conf link is skipped; a regular file is read), so
+# bootstrap's apply_linux_environment copies real files into ~/.config and
+# ~/.local/bin instead. Ignoring the subtree keeps a stray manual stow a no-op.
+/\.config$
+/\.local$

@@ -23,8 +23,10 @@ the regression suite (CI runs it on every push).
   opener) → host config (font size, per-machine keys; macOS has no platform
   layer, so `hosts/mbpm3` carries the shell).
 - mise shims are put on the user-manager PATH and exposed through a
-  `~/.local/bin/tmux` wrapper (`os/linux/environment`), so graphical launchers
-  and non-fish shells can start alacritty's bare `tmux` shell.
+  `~/.local/bin/tmux` wrapper (`os/linux/environment`, tracked source not stowed;
+  `apply_linux_environment` installs real copies because environment.d ignores
+  symlinks), so graphical launchers and non-fish shells can start alacritty's
+  bare `tmux` shell.
 - gnupg is stowed per-OS, never from `base/` (pinentry differs per platform);
   macOS `gpg-agent.conf` is written by bootstrap with `$HOME` expanded.
 - Hostname scheme: `<model><variant><generation>` (x13yg2, x1eg2, mbpm3).

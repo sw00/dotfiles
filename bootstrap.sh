@@ -808,6 +808,36 @@ apply_tablet_settings() {
     return 0
 }
 
+apply_linux_environment() {
+    # environment.d ignores symlinked configs, so install real copies from the
+    # tracked os/linux/environment source (never stowed) and refresh the systemd
+    # user manager PATH so graphical services see the mise shims immediately.
+    [[ "$(detect_platform)" == "linux" ]] || return 0
+    local src="$DOTFILES/os/linux/environment"
+    [[ -d "$src" ]] || return 0
+    mkdir -p "$HOME/.config/environment.d" "$HOME/.local/bin" || return 0
+    rm -f "$HOME/.config/environment.d/10-mise-path.conf" "$HOME/.local/bin/tmux"
+    install -m 0644 "$src/.config/environment.d/10-mise-path.conf" \
+        "$HOME/.config/environment.d/10-mise-path.conf" \
+        || warn "mise PATH: could not install environment.d config"
+    install -m 0755 "$src/.local/bin/tmux" "$HOME/.local/bin/tmux" \
+        || warn "mise PATH: could not install ~/.local/bin/tmux wrapper"
+    if command -v systemctl >/dev/null 2>&1; then
+        local cur new
+        cur="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')"
+        if [[ -n "$cur" ]]; then
+            case ":$cur:" in
+                *":$HOME/.local/share/mise/shims:"*) ;;
+                *)
+                    new="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/bin:$cur"
+                    systemctl --user set-environment "PATH=$new" 2>/dev/null || true
+                    ;;
+            esac
+        fi
+    fi
+    return 0
+}
+
 apply_cosmic_default_terminal() {
     # COSMIC's Super+t runs the Terminal entry in system_actions (packaged
     # default: cosmic-term) and xdg MIME handlers also name a terminal. Alacritty
@@ -2016,6 +2046,7 @@ main() {
     apply_greentile_bindings
     apply_tablet_settings
     apply_flameshot_bindings
+    apply_linux_environment
     apply_cosmic_default_terminal
     ensure_flameshot_autostart
     ensure_paseo_daemon
