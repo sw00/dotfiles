@@ -36,6 +36,24 @@
   "app": {
     "baseUrl": "https://app.paseo.sh"
   },
+  "pluginsEnabled": true,
+  "plugins": {
+    "genui": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/genui/e647d093-2d6b-4faf-b1c5-2cf8866f6658/node_modules/paseo-plugin-genui",
+      "enabled": true
+    },
+    "paseo-sidechat": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/paseo-sidechat/a88a892d-e06c-433f-91d1-d0c149f0005b/checkout",
+      "enabled": true
+    },
+    "better-paseo": {
+      "source": "directory",
+      "path": "/home/sett/.paseo/plugins/better-paseo/d1e2bae4-b126-4909-ad17-f8bb790a8244/checkout",
+      "enabled": true
+    }
+  },
   "agents": {
     "providers": {
       "codex": {
@@ -59,8 +77,11 @@
           "/home/sett/.local/bin/pi"
         ],
         "shownModels": [
-          "magpie/group/deepseek-v4.1-flash",
-          "claude-bridge/claude-sonnet-5-5"
+          "opencode-go/deepseek-v4.1-flash",
+          "opencode-go/glm-5.3",
+          "opencode-go/glm-5.3-flash",
+          "opencode-go/hy4",
+          "opencode-go/hy4-flash"
         ]
       },
       "claude": {
