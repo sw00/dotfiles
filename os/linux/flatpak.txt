@@ -1,4 +1,4 @@
-# Desktop apps on native Linux via flathub (Mint ships the remote configured).
+# Desktop apps on native Linux via flathub (bootstrap adds the flathub remote if missing).
 # Format: one Flatpak application ID per line (flatpak install flathub <ID>).
 # Parity: check.sh's PARITY table maps each Brewfile-base cask to its winget ID
 # and its Linux owner (an ID here, APT, DEB, or SKIP).

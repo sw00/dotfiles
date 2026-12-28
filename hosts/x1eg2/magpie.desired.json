@@ -1,0 +1,59 @@
+{
+  "providers": [
+    {
+      "id": "opencode-go-personal",
+      "name": "OpenCode Personal",
+      "preset": "opencode-go",
+      "keyEnv": "OPENCODE_PERSONAL_API_KEY",
+      "models": [
+        "deepseek-v4.1-flash",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "hy4",
+        "hy4-flash"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "models": [
+        "opencode-go-personal/deepseek-v4.1-flash"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "models": [
+        "opencode-go-personal/glm-5.3"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3-Flash",
+      "models": [
+        "opencode-go-personal/glm-5.3-flash"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "hy4",
+      "name": "Hy4",
+      "models": [
+        "opencode-go-personal/hy4"
+      ],
+      "routing": "rotate"
+    },
+    {
+      "id": "hy4-flash",
+      "name": "Hy4 Flash",
+      "models": [
+        "opencode-go-personal/hy4-flash"
+      ],
+      "routing": "rotate"
+    }
+  ]
+}

@@ -14,10 +14,10 @@ A host may also carry a bare overlay file `hosts/<host>/magpie.desired.json`
 WHOLE top-level keys of the base template for the five template keys (`providers`,
 `groups`, `settings`, `governance`, `mcp`): an overlay key replaces the base key
 entirely, omitted keys inherit `base/magpie/desired.json`, and any other top-level
-key is rejected. `magpie-apply` and `-n` compare the merged view. `hosts/x13yg2`
-is Personal-only: its overlay keeps only `opencode-go-personal` and reduces the
-five route groups to one Personal member each, so OpenCode Go Work and team LLMs
-are not declared on that host.
+key is rejected. `magpie-apply` and `-n` compare the merged view. `hosts/x13yg2` and
+`hosts/x1eg2` are Personal-only: their overlays keep only `opencode-go-personal`
+and reduce the five route groups to one Personal member each, so OpenCode Go Work
+and team LLMs are not declared on those hosts.
 
 Not a stow package. `~/.config/magpie` is magpie-written state full of live keys
 and runtime files (`logins.json`, `usage.jsonl`, `routing/`, quotas), and stowing it
@@ -95,7 +95,7 @@ subscription. They are pi's defaults (and Paseo's, since its profiles carry no
 model): the default chat model, worker/driver, oracle, navigator, reviewer and
 web-search summaries each pin the semantic id for their model. A one-member group
 is valid too: magpie accepts a one-member rotate group, and the Personal-only
-`hosts/x13yg2` overlay uses one Personal member per group.
+`hosts/x13yg2` and `hosts/x1eg2` overlays use one Personal member per group.
 
 `settings` is an object of `magpie settings` keys, each with its declared JSON
 type; the only keys `magpie-apply` tracks are the ones in its type table.

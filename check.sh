@@ -357,6 +357,7 @@ check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
     "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
 check_stow "hosts/x13yg2: paseo greentile tablet" \
     "$DOTFILES/hosts/x13yg2" paseo greentile tablet
+check_stow "hosts/x1eg2: paseo" "$DOTFILES/hosts/x1eg2" paseo
 stow_end
 
 # ── macOS stack: base → os/macos → hosts/mbpm3 ───
@@ -538,9 +539,10 @@ check_has "bootstrap: dry-runs stow to catch conflicts before touching \$HOME" \
 
 # WSL host dirs hold only bare files (.wslconfig). Stow packages for the WSL
 # platform live in os/wsl (alacritty); Windows-side app configs live in
-# os/wsl/windows (komorebi, pushed by up.sh).
-check "hosts/x1eg2: no stow packages (WSL platform configs live in os/wsl)" \
-    bash -c "! find '$DOTFILES/hosts/x1eg2' -mindepth 1 -maxdepth 1 -type d | grep -q ."
+# os/wsl/windows (komorebi, pushed by up.sh). No current host is WSL (x1eg2
+# moved to native Pop!_OS), so this stays vacuous-green until one returns.
+check "hosts with .wslconfig hold no stow packages (WSL platform configs live in os/wsl)" \
+    bash -c 'for f in "$1"/hosts/*/.wslconfig; do [ -e "$f" ] || continue; d=${f%/.wslconfig}; find "$d" -mindepth 1 -maxdepth 1 -type d | grep -q . && exit 1; done; exit 0' _ "$DOTFILES"
 
 
 # =============================================================================
@@ -813,6 +815,10 @@ check_has \
     "tmux: clipboard has platform guard (if-shell Darwin)" \
     'if-shell.*Darwin' \
     "$TMUX_CFG"
+check_has "tmux: clipboard prefers wl-copy when Wayland is active" \
+    'if-shell.*WAYLAND_DISPLAY' "$TMUX_CFG"
+check_has "tmux: Wayland branch pipes to wl-copy" \
+    '"wl-copy"' "$TMUX_CFG"
 
 # Tombstone: extended-keys-format only exists in tmux >= 3.5 (WSL's apt tmux
 # 3.4 predates it). It was removed in 5f629b2 ("fix(tmux): invalid option") and
@@ -945,8 +951,8 @@ check "komorebi: default config exists in os/wsl/windows" \
 check "komorebi: default config is valid JSON" \
     python3 -m json.tool "$DOTFILES/os/wsl/windows/komorebi/config.json"
 
-check "x1eg2: .wslconfig exists" \
-    test -f "$DOTFILES/hosts/x1eg2/.wslconfig"
+check "x1eg2: no .wslconfig (Windows wiped; Pop!_OS native Linux)" \
+    test ! -e "$DOTFILES/hosts/x1eg2/.wslconfig"
 
 check "komorebi: default whkdrc exists in os/wsl/windows" \
     test -f "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
@@ -3559,47 +3565,49 @@ for f in sorted(glob.glob(os.path.join(repo, "hosts", "*", "magpie.desired.json"
     if set(ids) != base_gids:
         sys.exit(rel + " merged group ids differ from base: missing=%r extra=%r" % (sorted(base_gids - set(ids)), sorted(set(ids) - base_gids)))
 ' "$DOTFILES" "$_MAGPIE_TEMPLATE"
-check "magpie: hosts/x13yg2 overlay declares no opencode-go-work (Personal only, no team provider)" \
+check "magpie: personal host overlays (x13yg2, x1eg2) declare no opencode-go-work (Personal only, no team provider)" \
     python3 -c '
-import json, sys
-p = sys.argv[1]
-t = json.load(open(p))
-def walk(v):
-    if isinstance(v, dict):
-        for x in v.values():
-            walk(x)
-    elif isinstance(v, list):
-        for x in v:
-            walk(x)
-    elif isinstance(v, str) and (v == "opencode-go-work" or v.startswith("opencode-go-work/") or v == "OpenCode Work"):
-        sys.exit("hosts/x13yg2 overlay declares Work: " + v)
-walk(t)
-' "$DOTFILES/hosts/x13yg2/magpie.desired.json"
-check "magpie: hosts/x13yg2 overlay keeps the base Personal provider and reduces each base group to its Personal member" \
+import json, os, sys
+for p in sys.argv[1:]:
+    t = json.load(open(p))
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, str) and (v == "opencode-go-work" or v.startswith("opencode-go-work/") or v == "OpenCode Work"):
+            sys.exit(os.path.basename(os.path.dirname(p)) + " overlay declares Work: " + v)
+    walk(t)
+' "$DOTFILES/hosts/x13yg2/magpie.desired.json" "$DOTFILES/hosts/x1eg2/magpie.desired.json"
+check "magpie: personal host overlays (x13yg2, x1eg2) keep the base Personal provider and reduce each base group to its Personal member" \
     python3 -c '
-import json, sys
+import json, os, sys
 base = json.load(open(sys.argv[1]))
-ov = json.load(open(sys.argv[2]))
-if set(ov) != {"providers", "groups"}:
-    sys.exit("hosts/x13yg2 overlay must declare only providers and groups: %r" % sorted(ov))
 bp = [p for p in base["providers"] if p.get("id") == "opencode-go-personal"]
 if len(bp) != 1:
     sys.exit("base template has no single opencode-go-personal provider")
-if ov.get("providers") != bp:
-    sys.exit("hosts/x13yg2 overlay providers is not the base opencode-go-personal entry: %r" % (ov.get("providers"),))
 base_groups = {g["id"]: g for g in base["groups"]}
-og = ov.get("groups")
-if not isinstance(og, list):
-    sys.exit("hosts/x13yg2 overlay groups is not a list")
-if {g.get("id") for g in og if isinstance(g, dict)} != set(base_groups):
-    sys.exit("hosts/x13yg2 overlay group ids differ from base")
-for g in og:
-    bg = base_groups[g["id"]]
-    want = dict(bg)
-    want["models"] = bg["models"][:1]
-    if g != want:
-        sys.exit("group %s differs from the reduced base group: %r" % (g["id"], g))
-' "$_MAGPIE_TEMPLATE" "$DOTFILES/hosts/x13yg2/magpie.desired.json"
+for p in sys.argv[2:]:
+    rel = os.path.basename(os.path.dirname(p)) + "/magpie.desired.json"
+    ov = json.load(open(p))
+    if set(ov) != {"providers", "groups"}:
+        sys.exit(rel + " must declare only providers and groups: %r" % sorted(ov))
+    if ov.get("providers") != bp:
+        sys.exit(rel + " providers is not the base opencode-go-personal entry: %r" % (ov.get("providers"),))
+    og = ov.get("groups")
+    if not isinstance(og, list):
+        sys.exit(rel + " groups is not a list")
+    if {g.get("id") for g in og if isinstance(g, dict)} != set(base_groups):
+        sys.exit(rel + " group ids differ from base")
+    for g in og:
+        bg = base_groups[g["id"]]
+        want = dict(bg)
+        want["models"] = bg["models"][:1]
+        if g != want:
+            sys.exit(rel + " group %s differs from the reduced base group: %r" % (g["id"], g))
+' "$_MAGPIE_TEMPLATE" "$DOTFILES/hosts/x13yg2/magpie.desired.json" "$DOTFILES/hosts/x1eg2/magpie.desired.json"
 # The baseline: no auto/* routing-group ids and no direct opencode-go provider in
 # models.json — pi logged out of it (2026-12), so magpie is the only Go route.
 _MAGPIE_MODELS="$DOTFILES/base/pi/.pi/agent/models.json"
@@ -4919,8 +4927,14 @@ check_has "bootstrap: ensure_magpie runs the upstream installer" \
 check_has "bootstrap: _ensure_third_party_apt_repos defined (tailscale, plenty)" \
     '^_ensure_third_party_apt_repos\(\)' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: linux wanted carries alacritty, flameshot, docker, tailscale, zapfast" \
-    'wanted\+=\(alacritty flameshot docker tailscale zapfast\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: linux wanted carries alacritty, flameshot, docker, tailscale, zapfast, flatpak, wl-copy" \
+    'wanted\+=\(alacritty flameshot docker tailscale zapfast flatpak wl-copy\)' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: _pkg_name maps wl-copy to the wl-clipboard package" \
+    'wl-copy\).*wl-clipboard' "$DOTFILES/bootstrap.sh"
+
+check_has "bootstrap: ensure_flatpak_apps adds the flathub remote when missing" \
+    'remote-add --if-not-exists --user flathub' "$DOTFILES/bootstrap.sh"
 
 # ZapFast on native Linux: no Flathub ID and the GitHub .deb has no
 # self-updater, so the official signed plenty apt repo owns install + updates.
@@ -5029,10 +5043,13 @@ check_full "bootstrap: ensure_flatpak_apps installs only missing IDs from the li
     log() { :; }; warn() { :; }
     platform=linux
     _calls=""
+    _remote_add=""
     flatpak() {
         case "$1 $2" in
             "list --app") printf "com.brave.Browser\n" ;;
             "install -y") _calls+="$4 " ;;
+            remotes*) printf "flathub\n" ;;
+            remote-add*) _remote_add+="$* " ;;
         esac
     }
     . "$fn"
@@ -5040,6 +5057,27 @@ check_full "bootstrap: ensure_flatpak_apps installs only missing IDs from the li
     case "$_calls" in
         "com.bitwarden.desktop com.vscodium.codium md.obsidian.Obsidian org.telegram.desktop ") ;;
         *) echo "installed wrong set: [$_calls]"; exit 1 ;;
+    esac
+    if [ -n "$_remote_add" ]; then echo "added remote although flathub was present: [$_remote_add]"; exit 1; fi
+' _ "$_FLATPAK_FN" "$DOTFILES" "$_FLATPAK_HOME"
+check_full "bootstrap: ensure_flatpak_apps adds the flathub remote when absent" bash -c '
+    fn="$1"; DOTFILES="$2"; HOME="$3"
+    log() { :; }; warn() { :; }
+    platform=linux
+    _remote_add=""
+    flatpak() {
+        case "$1 $2" in
+            "list --app") printf "com.brave.Browser\ncom.vscodium.codium\n" ;;
+            "install -y") : ;;
+            remotes*) : ;;
+            remote-add*) _remote_add+="$* " ;;
+        esac
+    }
+    . "$fn"
+    ensure_flatpak_apps
+    case "$_remote_add" in
+        "remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo ") ;;
+        *) echo "did not add flathub remote: [$_remote_add]"; exit 1 ;;
     esac
 ' _ "$_FLATPAK_FN" "$DOTFILES" "$_FLATPAK_HOME"
 rm -rf "$_FLATPAK_FN" "$_FLATPAK_HOME"
@@ -5704,6 +5742,31 @@ if (d.get("relay") or {}).get("enabled") is not False:
 ' "$_PASEO_X13_CFG"
 check "paseo (x13yg2): only config.json is tracked from hosts/x13yg2/paseo" \
     bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x13yg2/paseo | sort)" = "hosts/x13yg2/paseo/.paseo/config.json"' \
+    _ "$DOTFILES"
+
+# x1eg2 is the second native Linux host (Pop!_OS 26.04 since Windows was wiped):
+# same host-layer shape, its own MagicDNS name, and no plugins block until the
+# UI installs one (plugin checkout paths are per-host UUIDs).
+_PASEO_X1E_CFG="$DOTFILES/hosts/x1eg2/paseo/.paseo/config.json"
+check "paseo (x1eg2): daemon config ships in hosts/x1eg2/paseo" \
+    test -f "$_PASEO_X1E_CFG"
+_check_paseo_common "paseo (x1eg2):" "$_PASEO_X1E_CFG" "/home/sett/bin/paseo-agent-env"
+check "paseo (x1eg2): listens on loopback plus the MagicDNS tailnet name" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if d.get("listen") != "127.0.0.1:6768,x1eg2.tailc118c.ts.net:6768":
+    sys.exit("x1eg2 daemon.listen must be loopback + MagicDNS name, got %r" % (d.get("listen"),))
+' "$_PASEO_X1E_CFG"
+check "paseo (x1eg2): relay is disabled" \
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1])).get("daemon") or {}
+if (d.get("relay") or {}).get("enabled") is not False:
+    sys.exit("x1eg2 daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_X1E_CFG"
+check "paseo (x1eg2): only config.json is tracked from hosts/x1eg2/paseo" \
+    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x1eg2/paseo | sort)" = "hosts/x1eg2/paseo/.paseo/config.json"' \
     _ "$DOTFILES"
 
 check "paseo (Linux): systemd --user unit exists and starts the mise paseo daemon" \

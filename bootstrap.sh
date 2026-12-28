@@ -161,10 +161,11 @@ _pkg_name() {
         apt:pstree)   echo psmisc ;;
         pacman:pstree) echo psmisc ;;
         apt:docker)   echo docker.io ;;
-        # graphviz and wireguard-tools ship no binary of the package's own name:
-        # the wanted array checks commands, so these two map command → package.
+        # graphviz, wireguard-tools and wl-clipboard ship no binary of the package's
+        # own name: the wanted array checks commands, so these map command → package.
         apt:dot|dnf:dot|pacman:dot) echo graphviz ;;
         apt:wg|dnf:wg|pacman:wg)    echo wireguard-tools ;;
+        apt:wl-copy|dnf:wl-copy|pacman:wl-copy) echo wl-clipboard ;;
         pacman:gcc)   echo base-devel ;;
         pacman:make)  echo base-devel ;;
         *)            echo "$cmd" ;;
@@ -262,12 +263,17 @@ _ensure_third_party_apt_repos() {
 }
 
 ensure_flatpak_apps() {
-    # Native Linux desktop apps: flathub IDs listed in os/linux/flatpak.txt
-    # (Mint ships the remote configured). Flatpak owns updates because the
+    # Native Linux desktop apps: flathub IDs listed in os/linux/flatpak.txt.
+    # Mint and Pop ship the remote configured; add a user remote when missing so a
+    # fresh install still provisions without sudo. Flatpak owns updates because the
     # sandbox blocks in-app self-updaters. No-op when already present.
     local platform="${platform:-$(detect_platform)}"
     [[ "$platform" == "linux" ]] || return 0
     command -v flatpak >/dev/null 2>&1 || { warn "flatpak apps: flatpak not on PATH — skipping"; return 0; }
+    if ! grep -qx flathub <<<"$(flatpak remotes --columns=name 2>/dev/null)"; then
+        flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo 2>/dev/null \
+            || warn "flatpak: could not add the flathub remote — installs may fail"
+    fi
     local list="$DOTFILES/os/linux/flatpak.txt"
     [[ -f "$list" ]] || { warn "flatpak apps: $list not found — skipping"; return 0; }
     local installed id
@@ -324,7 +330,7 @@ _install_system_packages() {
                 # sandbox for Flameshot's save path), containers (macOS uses
                 # colima), VPN (tailscale ships a third-party apt repo) and
                 # WhatsApp (zapfast from the signed plenty repo above)
-                wanted+=(alacritty flameshot docker tailscale zapfast)
+                wanted+=(alacritty flameshot docker tailscale zapfast flatpak wl-copy)
                 if [[ "$mgr" == "apt" ]]; then
                     _ensure_third_party_apt_repos
                 fi

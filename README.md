@@ -18,7 +18,7 @@ os/
 hosts/
   mbpm3/        → MacBook Pro M3 (alacritty, Brewfile-host, key remap agents)
   x13yg2/       → ThinkPad X13 Yoga Gen 2 running Linux Mint (magpie overlay, paseo)
-  x1eg2/        → ThinkPad X1 Extreme Gen 2, dual boot WSL2 + Pop!_OS (wslconfig)
+  x1eg2/        → ThinkPad X1 Extreme Gen 2 running Pop!_OS (paseo, magpie overlay)
 secrets/        → git-crypt encrypted (env.fish, leak patterns, account exports)
 ```
 
@@ -176,7 +176,7 @@ pinentry) belongs in `os/<platform>/`; only genuine per-machine differences
 
 The hostname is derived with `hostname -s | tr '[:upper:]' '[:lower:]'`.
 
-### Dual-boot machines (e.g. x1eg2: WSL2 + Pop!_OS)
+### Dual-boot machines (no current host; x1eg2 was WSL2 + Pop!_OS)
 
 Keep the same hostname on both OSes. The `os/` layer separates what differs:
 WSL stows `os/wsl/alacritty` (wsl.exe shell), native Linux stows
@@ -184,6 +184,8 @@ WSL stows `os/wsl/alacritty` (wsl.exe shell), native Linux stows
 (`.wslconfig`, komorebi via `up.sh`) are WSL-specific — so the same
 `hosts/<hostname>/` is safe on both sides as long as it contains no
 platform-specific stow packages. Put those in the `os/` layer instead.
+x1eg2 has since dropped Windows and runs Pop!_OS alone, so no current host
+dual-boots; the WSL layer stays in the repo for the next one.
 
 ## Local overrides (not tracked)
 
