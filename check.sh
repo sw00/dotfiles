@@ -358,7 +358,7 @@ check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
 
 # Graphical sessions and non-fish shells need mise shims on PATH; alacritty's
 # configured terminal.shell is bare tmux, which only exists as a mise shim.
-_ENV_D="$DOTFILES/os/linux/environment/.config/environment.d/10-mise-path.conf"
+_ENV_D="$DOTFILES/os/linux/environment/.config/environment.d/99-mise-path.conf"
 check "os/linux: environment.d mise PATH config exists" test -f "$_ENV_D"
 check "os/linux: environment.d puts mise shims first on PATH" \
     grep -qF 'PATH=${HOME}/.local/share/mise/shims:' "$_ENV_D"
@@ -372,14 +372,14 @@ check "os/linux: environment source is not stowed (real-file apply)" \
 check_has "bootstrap: apply_linux_environment defined" \
     '^apply_linux_environment\(\)' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: apply_linux_environment installs the environment.d copy" \
-    'environment\.d/10-mise-path\.conf' "$DOTFILES/bootstrap.sh"
+    'environment\.d/99-mise-path\.conf' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: apply_linux_environment installs the tmux wrapper" \
     '\.local/bin/tmux' "$DOTFILES/bootstrap.sh"
 check "bootstrap: main calls apply_linux_environment" \
     bash -c 'grep -qE "^ *apply_linux_environment$" "$1"' _ "$DOTFILES/bootstrap.sh"
-if [[ -e "$HOME/.config/environment.d/10-mise-path.conf" || -L "$HOME/.config/environment.d/10-mise-path.conf" ]]; then
+if [[ -e "$HOME/.config/environment.d/99-mise-path.conf" || -L "$HOME/.config/environment.d/99-mise-path.conf" ]]; then
     check "os/linux: live environment.d config is a real file (generator ignores symlinks)" \
-        bash -c '[ ! -L "$1" ]' _ "$HOME/.config/environment.d/10-mise-path.conf"
+        bash -c '[ ! -L "$1" ]' _ "$HOME/.config/environment.d/99-mise-path.conf"
 else
     _skip "os/linux: live environment.d config is a real file (generator ignores symlinks)" \
         "no live environment.d config on this host (CI)"

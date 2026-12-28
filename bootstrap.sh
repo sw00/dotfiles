@@ -816,9 +816,9 @@ apply_linux_environment() {
     local src="$DOTFILES/os/linux/environment"
     [[ -d "$src" ]] || return 0
     mkdir -p "$HOME/.config/environment.d" "$HOME/.local/bin" || return 0
-    rm -f "$HOME/.config/environment.d/10-mise-path.conf" "$HOME/.local/bin/tmux"
-    install -m 0644 "$src/.config/environment.d/10-mise-path.conf" \
-        "$HOME/.config/environment.d/10-mise-path.conf" \
+    rm -f "$HOME/.config/environment.d/99-mise-path.conf" "$HOME/.local/bin/tmux"
+    install -m 0644 "$src/.config/environment.d/99-mise-path.conf" \
+        "$HOME/.config/environment.d/99-mise-path.conf" \
         || warn "mise PATH: could not install environment.d config"
     install -m 0755 "$src/.local/bin/tmux" "$HOME/.local/bin/tmux" \
         || warn "mise PATH: could not install ~/.local/bin/tmux wrapper"
