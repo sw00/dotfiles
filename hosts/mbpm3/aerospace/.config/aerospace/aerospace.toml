@@ -1,4 +1,4 @@
-# AeroSpace config — based on default with minimal additions for komorebi parity.
+# AeroSpace config — based on upstream defaults with minimal additions.
 # See: https://nikitabobko.github.io/AeroSpace/guide
 #
 # Install: brew install --cask nikitabobko/tap/aerospace
@@ -21,11 +21,11 @@ on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
 # Keep hidden apps unhidden
 automatically-unhide-macos-hidden-apps = false
 
-# Keep numeric workspaces alive when empty (komorebi + whkdrc also use 10 workspaces;
+# Keep numeric workspaces alive when empty (10 workspaces;
 # 1-5 on primary monitor, 6-10 on secondary gives a clean 5+5 split).
 persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
 
-# Gaps — matched to komorebi padding (inner=container_padding=2, outer=workspace_padding=3)
+# Gaps — inner 2, outer 3.
 [gaps]
     inner.horizontal = 2
     inner.vertical =   2
@@ -36,41 +36,40 @@ persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
 
 # ── Key bindings (mode.main) ──────────────────────────────────────────────
 # Default AeroSpace bindings + minimal additions marked [ALIGNED].
-# Focus/move/workspace keys are already consistent with komorebi/whkdrc.
+# Focus/move/workspace keys share the alt-centered grammar.
 [mode.main.binding]
 
-    # ── Focus (same as komorebi whkdrc) ─
+    # ── Focus ─
     alt-h = 'focus left'
     alt-j = 'focus down'
     alt-k = 'focus up'
     alt-l = 'focus right'
 
-    # ── Move (same as komorebi whkdrc) ─
+    # ── Move ─
     alt-shift-h = 'move left'
     alt-shift-j = 'move down'
     alt-shift-k = 'move up'
     alt-shift-l = 'move right'
 
-    # ── Resize (same keys as komorebi whkdrc) ─
+    # ── Resize ─
     alt-minus = 'resize smart -50'
     alt-equal = 'resize smart +50'
     alt-shift-minus = 'resize smart -200'
     alt-shift-equal = 'resize smart +200'
 
-    # ── Close window [ALIGNED: komorebi whkdrc has alt + q] ─
+    # ── Close window ─
     alt-q = 'close'
 
-    # ── Layout (alt-x matches komorebi cycle-layout muscle memory) ─
+    # ── Layout ─
     alt-x       = 'layout tiles horizontal vertical'
     alt-shift-x = 'layout accordion horizontal vertical'
 
     # ── Float / fullscreen ─
     alt-f = 'layout floating tiling'   # toggle float (stays in AeroSpace)
     # alt-m = native macOS fullscreen (window leaves AeroSpace).
-    # komorebi alt-m = toggle-monocle (maximises within tiling, no AeroSpace equivalent).
     alt-m = 'fullscreen'
 
-    # ── Workspace navigation (numerics match komorebi alt+1-0) ─
+    # ── Workspace navigation (alt+1-0) ─
     alt-1 = 'workspace 1'
     alt-2 = 'workspace 2'
     alt-3 = 'workspace 3'
@@ -82,7 +81,7 @@ persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
     alt-9 = 'workspace 9'
     alt-0 = 'workspace 10'
 
-    # ── Move window to workspace (same as komorebi whkdrc) ─
+    # ── Move window to workspace ─
     alt-shift-1 = 'move-node-to-workspace 1'
     alt-shift-2 = 'move-node-to-workspace 2'
     alt-shift-3 = 'move-node-to-workspace 3'
@@ -98,14 +97,12 @@ persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
     # home (clamshell) : h = U2722DE (left),     l = S2421HN (right)
     # work (docked)    : k = LS27C31x (above),    j = built-in (below)
     # laptop only      : single monitor → all four are no-ops
-    # These match komorebi whkdrc bindings below.
     alt-ctrl-h = 'focus-monitor --wrap-around left'
     alt-ctrl-l = 'focus-monitor --wrap-around right'
     alt-ctrl-j = 'focus-monitor --wrap-around down'
     alt-ctrl-k = 'focus-monitor --wrap-around up'
 
     # ── Move window to monitor (same directions as focus above) ─
-    # These match komorebi whkdrc bindings below.
     alt-shift-ctrl-h = 'move-node-to-monitor --wrap-around left'
     alt-shift-ctrl-l = 'move-node-to-monitor --wrap-around right'
     alt-shift-ctrl-j = 'move-node-to-monitor --wrap-around down'

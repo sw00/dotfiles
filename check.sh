@@ -376,23 +376,11 @@ check_stow "hosts/mbpm3: alacritty brew key_remap mise aerospace paseo" \
     "$DOTFILES/hosts/mbpm3" alacritty brew key_remap mise aerospace paseo
 stow_end
 
-# ── WSL stack: base → os/linux (paseo) → os/wsl ───
-# os/wsl/windows/ holds content for the Windows side (pushed by up.sh, not stowed).
-# Stow packages are listed explicitly in bootstrap.sh: os/wsl git gnupg alacritty,
-# plus os/linux paseo (generic Linux daemon config + systemd unit).
-section "Stow integrity — WSL stack  [GREEN]"
-
-stow_begin
-stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk paseo
-check_stow "os/wsl: git gnupg alacritty paseo" "$DOTFILES/os/wsl" git gnupg alacritty paseo
-check_stow "os/linux (WSL layer): paseo" "$DOTFILES/os/linux" paseo
-stow_end
-
-check "os/wsl/up.sh exists" \
-    test -f "$DOTFILES/os/wsl/up.sh"
-
-check "os/wsl/gnupg: pinentry-wsl.sh exists" \
-    test -f "$DOTFILES/os/wsl/gnupg/.gnupg/pinentry-wsl.sh"
+# WSL support was removed in 2026-12 (no WSL hosts remain; x1eg2 is native
+# Pop!_OS). One guard replaces the old per-file WSL checks; docs/GOTCHAS.md keeps
+# the removal note and check.sh is the guard itself.
+check "wsl: no WSL support ships anywhere in the repo" \
+    bash -c '! git -C "$1" grep -ilE "wsl|winget|komorebi|whkd" -- . ":(exclude)check.sh" ":(exclude)docs/GOTCHAS.md" | grep -q .' _ "$DOTFILES"
 
 check "os/linux: awesome/ removed (dead native-Linux WM)" \
     bash -c "! test -d '$DOTFILES/os/linux/awesome'"
@@ -660,19 +648,6 @@ check_has "os/linux: tailscale systray autostart runs 'tailscale systray'" \
 check_has "os/linux: tailscale systray autostart enabled" \
     '^X-GNOME-Autostart-enabled=true$' "$_TAILSCALE_SYSTRAY"
 
-check "os/wsl/gnupg: pinentry-wsl.sh is executable" \
-    test -x "$DOTFILES/os/wsl/gnupg/.gnupg/pinentry-wsl.sh"
-
-check "os/wsl/windows/wsl.conf exists" \
-    test -f "$DOTFILES/os/wsl/windows/wsl.conf"
-
-check_has "bootstrap: WSL calls os/wsl/up.sh" \
-    'os/wsl/up.sh' "$DOTFILES/bootstrap.sh"
-
-check_has "bootstrap: os/wsl stow is explicit (git gnupg alacritty paseo)" \
-    'stow_dir.*os/wsl.*git gnupg alacritty paseo' "$DOTFILES/bootstrap.sh"
-check_has "bootstrap: WSL stows paseo from os/linux" \
-    'stow_dir.*os/linux.*paseo' "$DOTFILES/bootstrap.sh"
 # The update path on every machine is "run bootstrap": so it must RESTOW (a file
 # added to a package is otherwise never linked) and dry-run first (an existing target
 # is then reported instead of leaving a half-applied layer). Both were load-bearing
@@ -682,21 +657,13 @@ check_has "bootstrap: stows with --restow, so new package files get linked" \
 check_has "bootstrap: dry-runs stow to catch conflicts before touching \$HOME" \
     'stow -n --no-folding' "$DOTFILES/bootstrap.sh"
 
-# WSL host dirs hold only bare files (.wslconfig). Stow packages for the WSL
-# platform live in os/wsl (alacritty); Windows-side app configs live in
-# os/wsl/windows (komorebi, pushed by up.sh). No current host is WSL (x1eg2
-# moved to native Pop!_OS), so this stays vacuous-green until one returns.
-check "hosts with .wslconfig hold no stow packages (WSL platform configs live in os/wsl)" \
-    bash -c 'for f in "$1"/hosts/*/.wslconfig; do [ -e "$f" ] || continue; d=${f%/.wslconfig}; find "$d" -mindepth 1 -maxdepth 1 -type d | grep -q . && exit 1; done; exit 0' _ "$DOTFILES"
-
-
 # =============================================================================
 # 3. CONFIG PARSABILITY  [GREEN]
 # =============================================================================
 section "Config parsability  [GREEN]"
 
 # tmux: start a server against the config in an isolated socket, then kill it.
-# Parse with both the PATH tmux and (when present) the system tmux — WSL's apt
+# Parse with both the PATH tmux and (when present) the system tmux — older apt
 # tmux 3.4 predates extended-keys-format, so the config must stay valid there.
 # Cleanup uses the same binary that started the server (client/server protocol
 # versions must match, or kill-server silently fails and strands the socket).
@@ -762,10 +729,6 @@ fi
 # 4. REPOSITORY STRUCTURE
 # =============================================================================
 section "Repository structure  [GREEN]"
-
-# Every platform needs its os/ directory
-check "os/wsl/ directory exists" \
-    test -d "$DOTFILES/os/wsl"
 
 # The machine running check.sh must have a matching host directory.
 # Skipped in CI: the runner hostname is ephemeral and has no host config.
@@ -963,7 +926,7 @@ check_has \
 check_has "tmux: clipboard tests Wayland per copy (sh -c, literal \$WAYLAND_DISPLAY)" \
     'sh -c "if \[ -n \\"\$WAYLAND_DISPLAY\\" \].*exec wl-copy' "$TMUX_CFG"
 
-# Tombstone: extended-keys-format only exists in tmux >= 3.5 (WSL's apt tmux
+# Tombstone: extended-keys-format only exists in tmux >= 3.5 (older apt tmux
 # 3.4 predates it). It was removed in 5f629b2 ("fix(tmux): invalid option") and
 # re-added bare in cff3f3a — twice bitten. The set must stay gated behind the
 # option-table probe: no bare set, probe present.
@@ -979,62 +942,6 @@ check_has "tmux: extended-keys-format gated behind option probe (>= 3.5)" \
 # 7. GIT CONFIG
 # =============================================================================
 section "Git config  [GREEN]"
-
-# The GCM helper path contains a space; unquoted it splits at runtime
-# ('/mnt/c/Program: No such file or directory'). Must use ! + \" quoting.
-check_has \
-    'gitconfig-wsl: credential helper is shell-quoted (space in Program Files)' \
-    'helper = !\\"' \
-    "$DOTFILES/os/wsl/git/.gitconfig-wsl"
-
-# Windows-side git config (os/wsl/windows/git/.gitconfig) — pushed to
-# %USERPROFILE%\.gitconfig by up.sh.  Must stay in lockstep with base for
-# the identity / signing blocks; the WSL-only and Linux-only blocks from
-# base are dropped here (asserted absent so they can't creep back).
-WIN_GITCFG="$DOTFILES/os/wsl/windows/git/.gitconfig"
-check "win-git: .gitconfig exists and is parseable" \
-    test -f "$WIN_GITCFG" && \
-    git config --file "$WIN_GITCFG" -l
-check_has \
-    'win-git: user.signingkey matches base (GPG key parity)' \
-    'signingkey = 0xC5DD84D8355A209D' \
-    "$WIN_GITCFG"
-check_has \
-    'win-git: commit.gpgSign = true (parity with base)' \
-    'gpgSign = true' \
-    "$WIN_GITCFG"
-check_has \
-    'win-git: gpg.program is absolute (Windows has no /usr/bin on PATH)' \
-    'program = C:/Program Files/GnuPG/bin/gpg.exe' \
-    "$WIN_GITCFG"
-check_not \
-    'win-git: no WSL-only [include] path = ~/.gitconfig-wsl' \
-    '^path = ~/\.gitconfig-wsl' \
-    "$WIN_GITCFG"
-check_not \
-    'win-git: no Linux-only etckeeper includeIf' \
-    '^gitdir:/etc/' \
-    "$WIN_GITCFG"
-check_not \
-    'win-git: no delta pager (delta not installed on Windows)' \
-    '^pager = delta' \
-    "$WIN_GITCFG"
-check_not \
-    'win-git: no LFS filter (git-lfs not installed on Windows; required=true breaks clones)' \
-    '^\[filter "lfs"\]' \
-    "$WIN_GITCFG"
-check_has \
-    'up.sh: Windows .gitconfig install present' \
-    'WIN_GITCFG_SRC' \
-    "$DOTFILES/os/wsl/up.sh"
-check_has \
-    'up.sh: GPG signing subkey exported from WSL to Windows' \
-    'export-secret-subkeys' \
-    "$DOTFILES/os/wsl/up.sh"
-check_has \
-    'winget.txt: Gpg4win present (Windows-side GPG GUI for commit signing)' \
-    'GnuPG.Gpg4win' \
-    "$DOTFILES/os/wsl/windows/winget.txt"
 
 # SSH private keys are per-device: the repo ships ~/.ssh/config.d only. The old
 # secrets/ssh/ tree was defunct and removed — keep key material out of the repo.
@@ -1077,97 +984,42 @@ check_has \
     '^import' \
     "$DOTFILES/hosts/mbpm3/alacritty/.config/alacritty/alacritty.toml"
 
-check_has \
-    "alacritty (wsl platform): config uses 'import' for shared base" \
-    '^import' \
-    "$DOTFILES/os/wsl/alacritty/.config/alacritty/alacritty.toml"
-
-check "alacritty (wsl platform): stow package exists" \
-    test -d "$DOTFILES/os/wsl/alacritty"
-
-check_has "up.sh: alacritty falls back to os/wsl platform config" \
-    'ALACRITTY_PLATFORM' "$DOTFILES/os/wsl/up.sh"
-
-check "komorebi: default config exists in os/wsl/windows" \
-    test -f "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-check "komorebi: default config is valid JSON" \
-    python3 -m json.tool "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-check "x1eg2: no .wslconfig (Windows wiped; Pop!_OS native Linux)" \
-    test ! -e "$DOTFILES/hosts/x1eg2/.wslconfig"
-
-check "komorebi: default whkdrc exists in os/wsl/windows" \
-    test -f "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-
-check_has "up.sh: komorebi config installation present" \
-    'KOMOREBI' "$DOTFILES/os/wsl/up.sh"
-
-check_has "up.sh: whkdrc installation present" \
-    'whkdrc' "$DOTFILES/os/wsl/up.sh"
-
 check "alacritty: base.toml exists in base/alacritty" \
     test -f "$DOTFILES/base/alacritty/.config/alacritty/base.toml"
 
-# ── AeroSpace (macOS tiling WM, komorebi counterpart) ────────────────────
+# ── AeroSpace (macOS tiling WM) ──────────────────────────────────────────
 check "aerospace: config exists" \
     test -f "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
 check_has "aerospace: start-at-login enabled" \
     'start-at-login = true' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-q close (aligned with komorebi)" \
+check_has "aerospace: alt-q close" \
     'alt-q = .close.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-h/j/k/l focus (consistent with komorebi)" \
+check_has "aerospace: alt-h/j/k/l focus" \
     'alt-h = .focus left.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-shift-h/j/k/l move (consistent with komorebi)" \
+check_has "aerospace: alt-shift-h/j/k/l move" \
     'alt-shift-h = .move left.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-1-0 workspace (consistent with komorebi)" \
+check_has "aerospace: alt-1-0 workspace" \
     'alt-1 = .workspace 1.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-shift-1-0 move-to-workspace (consistent with komorebi)" \
+check_has "aerospace: alt-shift-1-0 move-to-workspace" \
     'alt-shift-1 = .move-node-to-workspace 1.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "aerospace: alt-minus/equal resize (consistent with komorebi)" \
+check_has "aerospace: alt-minus/equal resize" \
     'alt-minus = .resize smart' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-check_has "whkdrc: alt-minus resize (aligned with aerospace)" \
-    'komorebic resize \-50' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-check_has "whkdrc: alt-equal resize (aligned with aerospace)" \
-    'komorebic resize \+50' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-# alt-tab: both platforms do workspace back-and-forth
 check_has "aerospace: alt-tab = workspace-back-and-forth" \
     'alt-tab = .workspace-back-and-forth.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
-
-check_has "whkdrc: alt-tab = focus-last-workspace (aligned with AeroSpace back-and-forth)" \
-    'focus-last-workspace' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
 
 check_has "aerospace: alt-shift-tab move-workspace-to-monitor" \
     'alt-shift-tab' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
 
-# Workspace 8-10 reachable on both platforms
 check_has "aerospace: alt-8 workspace 8" \
     'alt-8 = .workspace 8.' "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
-
-check_has "whkdrc: alt-8 = focus-workspace 7" \
-    'alt \+ 8.*focus-workspace 7' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-# No redundant j/k monitor bindings in whkdrc (they duplicated h/l on horizontal setup)
-check_not "whkdrc: no alt-ctrl-j/k monitor bindings (removed as redundant)" \
-    'alt \+ ctrl \+ [jk].*cycle-monitor' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-# move-to-monitor is directional (not all-same-no-args)
-check_has "whkdrc: alt-shift-ctrl-h sends to monitor 0" \
-    'move-to-monitor 0' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
-
-check_has "whkdrc: alt-shift-ctrl-l sends to monitor 1" \
-    'move-to-monitor 1' "$DOTFILES/os/wsl/windows/komorebi/whkdrc"
 
 # No duplicate layout bindings in AeroSpace
 check_not "aerospace: no duplicate alt-slash layout binding" \
@@ -1181,24 +1033,6 @@ check_has "aerospace: workspace 1-5 → U2722DE / LS27C31x / main" \
 
 check_has "aerospace: workspace 6-10 → S2421HN / built-in / main" \
     "'S2421HN', 'built-in'" "$DOTFILES/hosts/mbpm3/aerospace/.config/aerospace/aerospace.toml"
-
-# Komorebi OS default: consistent BSP layout, no per-workspace layout variety
-check_not "komorebi (os/wsl): no per-workspace layout variety (all BSP)" \
-    'VerticalStack\|HorizontalStack\|Rows\|Grid\|UltrawideVerticalStack\|RightMainVerticalStack' \
-    "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-# Float rules: brave/obsidian float on Windows (kept from host config promotion; AeroSpace
-# on macOS does not have explicit float rules for these, so they tile there by default).
-check_has "komorebi (os/wsl): brave.exe in float_rules (upstream promoted from host)" \
-    'brave\.exe' "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-check_has "komorebi (os/wsl): obsidian.exe in float_rules (upstream promoted from host)" \
-    'obsidian\.exe' "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
-# Flameshot casing consistent
-check_has "komorebi (os/wsl): Flameshot.exe uppercase F (correct Windows exe name)" \
-    'Flameshot\.exe' "$DOTFILES/os/wsl/windows/komorebi/config.json"
-
 
 # =============================================================================
 # 10. MISE  [GREEN]
@@ -1428,59 +1262,15 @@ check "bootstrap: app-trim migration called on macOS after brew bundle" bash -c 
         | grep -q 'migrate_app_trim'
 "
 
-# ── Post-refactor invariants ──────────────────────────────────────────────────
-check_has "up.sh: winget summary report present (✓ installed / ⚠ failed / ✗ not found)" \
-    'installed,.*failed,.*not found' "$DOTFILES/os/wsl/up.sh"
-
-# Reverse guards for the privileged-gate refactor (cf09392): bootstrap now owns
-# wsl.conf and the WSL gpg-agent.conf in _ensure_wsl_conf / _ensure_wsl_gpg;
-# up.sh must stay root-free. These are NOT migration tombstones — they prevent
-# future edits from slipping sudo or a privileged gpg-agent write back into
-# up.sh. (Stripped once by a7c953c's "strip tombstones" pass; restored.)
-check_not "up.sh: contains no sudo (wsl.conf moved to bootstrap privileged gate)" \
-    '\bsudo\b' "$DOTFILES/os/wsl/up.sh"
-check_not "up.sh: no WSL gpg-agent.conf pinentry-wsl write (moved to bootstrap _ensure_wsl_gpg)" \
-    'pinentry-program.*pinentry-wsl' "$DOTFILES/os/wsl/up.sh"
-
-# Tombstone: 31cf793 stripped `local` from up.sh's top-level declarations but
-# left the bare declaration lines (winget_ver, major minor, out, pkg) behind.
-# bash executes those as commands and `set -e` aborts up.sh mid-run; shellcheck
-# does not flag bare words (they look like command invocations), so guard
-# explicitly: any line of bare identifier(s) in up.sh must be a shell keyword.
-# awk skips heredoc bodies so embedded content (e.g. python's `import sys`,
-# `EOF`/`PYEOF` terminators) can't false-positive.
-check "up.sh: no bare-word leftovers (stripped-local tombstone)" bash -c "
-    awk '
-        /<<[[:space:]]+.(EOF|PYEOF)./ { in_hd=1; next }
-        in_hd && /^(EOF|PYEOF)[[:space:]]*$/ { in_hd=0; next }
-        !in_hd && /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*)*[[:space:]]*$/ { print NR\": \"\$0 }
-    ' '$DOTFILES/os/wsl/up.sh' \
-    | grep -vE ':[[:space:]]*(fi|done|else|do|then|esac|in|;;|break|continue|return|exit)[[:space:]]*$' \
-    | grep -q . && exit 1 || exit 0
-"
-
 check_has "bootstrap: privileged gate does git-crypt unlock before stow" \
     'git-crypt unlock' "$DOTFILES/bootstrap.sh"
 
 check_has "bootstrap: _repo_is_locked guard at phase 1a gate" \
     '_repo_is_locked' "$DOTFILES/bootstrap.sh"
 
-check "os/wsl/windows/winget.txt exists" \
-    test -f "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Alacritty entry present" \
-    'Alacritty.Alacritty' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: VSCodium entry present" \
-    'VSCodium.VSCodium' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "bootstrap: WSL stows os/wsl gnupg (pinentry-wsl)" \
-    'stow_dir.*os/wsl.*gnupg' \
-    "$DOTFILES/bootstrap.sh"
-
 # os/macos/gnupg stows only pinentry-ide.sh (static, no $HOME).
 # gpg-agent.conf is written by bootstrap.sh ensure_macos_gpg() with $HOME
-# expanded — same pattern as the WSL pinentry in up.sh.
+# expanded.
 check "os/macos/gnupg: pinentry-ide.sh exists (stowed)" \
     test -f "$DOTFILES/os/macos/gnupg/.gnupg/pinentry-ide.sh"
 
@@ -1502,31 +1292,11 @@ check_has "bootstrap: git-crypt lock guard present" \
 check_has "bootstrap: tig in _install_system_packages (merged prereqs + system tools)" \
     'wanted\+?=.*tig' "$DOTFILES/bootstrap.sh"
 
-check_has "bootstrap: pinentry-gtk2 in WSL system packages" \
-    'pinentry-gtk2' "$DOTFILES/bootstrap.sh"
-
 check_has "bootstrap: _install_system_packages merges prereqs + system tools" \
     '_install_system_packages' "$DOTFILES/bootstrap.sh"
 
 check_has "bootstrap: _resolve_gitcrypt_key (env > arg > TTY resolution)" \
     '_resolve_gitcrypt_key' "$DOTFILES/bootstrap.sh"
-
-check_has "bootstrap: _ensure_wsl_conf (privileged gate, moved from up.sh)" \
-    '_ensure_wsl_conf' "$DOTFILES/bootstrap.sh"
-
-check_has "bootstrap: _ensure_wsl_gpg reloads gpg-agent (moved from up.sh)" \
-    'gpg-connect-agent reloadagent' "$DOTFILES/bootstrap.sh"
-
-# gpg-agent does not expand ~ in pinentry-program, so up.sh must write
-# gpg-agent.conf with $HOME expanded — not stow-managed.
-check "os/wsl/gnupg: gpg-agent.conf NOT stow-managed (written by up.sh)" \
-    bash -c "! test -f '$DOTFILES/os/wsl/gnupg/.gnupg/gpg-agent.conf'"
-
-check_has "bootstrap: _ensure_wsl_gpg writes gpg-agent.conf (moved from up.sh)" \
-    'pinentry-program.*HOME.*pinentry-wsl' "$DOTFILES/bootstrap.sh"
-
-check_has "bootstrap: _ensure_wsl_gpg defined" \
-    '_ensure_wsl_gpg' "$DOTFILES/bootstrap.sh"
 
 # Non-sudo bootstrap split: an unattended run (no tty, no cached ticket) skips
 # privileged work visibly, still runs phase 2, and exits non-zero instead of
@@ -1675,7 +1445,7 @@ rm -rf "$_PASEO_DESK_FN" "$_PASEO_DESK_TMP"
 check "bootstrap: main gates linux system-package install behind ensure_sudo" bash -c '
     awk "
         /^main\(\)/ { m=1 }
-        m && /linux\|wsl\)/ { b=1 }
+        m && /linux\)/ { b=1 }
         b && /if ensure_sudo; then/ { g=1 }
         b && /_install_system_packages/ { f=(g?1:0); exit }
         b && /;;/ { exit }
@@ -1696,7 +1466,7 @@ check "bootstrap: ensure_sudo does not call err (skips instead of aborting)" bas
 check_has "mise: shellcheck declared" \
     'shellcheck' "$MISE_CFG"
 
-# Paseo CLI: macOS gets it inside the self-updating desktop app; Linux/WSL needs
+# Paseo CLI: macOS gets it inside the self-updating desktop app; Linux needs
 # the npm CLI/daemon via mise, restricted to linux and floating on latest.
 check_has "mise: Paseo CLI declared as a linux-only npm tool table" \
     '^\[tools\."npm:@getpaseo/cli"\]$' "$MISE_CFG"
@@ -1723,7 +1493,7 @@ check_has "Brewfile-host: monokle tracked" \
 check_has "Brewfile-base: aerospace present (primary WM on all macs)" \
     'cask "aerospace"' "$DOTFILES/os/macos/brew/.Brewfile-base"
 
-check_has "Brewfile-base: vscodium present (core desktop app, cf. winget.txt)" \
+check_has "Brewfile-base: vscodium present (core desktop app)" \
     'cask "vscodium"' "$DOTFILES/os/macos/brew/.Brewfile-base"
 
 check_has "hosts/mbpm3: stern in work mise tools (was asdf)" \
@@ -1835,58 +1605,13 @@ check_full "bootstrap: flameshot migration uninstalls the old cask only when pre
 ' _ "$_FS_MIG"
 rm -f "$_FS_MIG"
 
-# ZapFast is cask-only on macOS (author tap), MSI-seeded on Windows and
-# installed from the signed plenty apt repo on native Linux:
-# microsoft/winget-pkgs has no ZapFast manifest, so it has no winget ID and
-# stays out of the PARITY loop below, which asserts one for every core desktop
-# cask. The Windows declaration is a comment in winget.txt + the pinned MSI
-# block in up.sh — guard both, or the platform parity is only a comment. The
-# Linux plenty repo block is guarded with the bootstrap apt guards below.
-#
-# The up.sh guards run against the zapfast BLOCK, not the whole file: a bare
-# `DisplayName` or `Get-FileHash` anywhere in up.sh would pass even with this
-# seed block gutted. Extraction is marker-based — banner comment to the
-# `rm -f "$PS_ZAPFAST"` cleanup.
+# ZapFast is cask-only on macOS (author tap), installed from the signed
+# plenty apt repo on native Linux. The bootstrap apt block is guarded below.
 check_has "Brewfile-base: zapfast present (core desktop app, author tap)" \
     'cask "zapfast"' "$DOTFILES/os/macos/brew/.Brewfile-base"
 
 check_has "Brewfile-base: crmne/tap declared (source of the zapfast cask)" \
     'tap "crmne/tap"' "$DOTFILES/os/macos/brew/.Brewfile-base"
-
-_ZAPFAST_PS=$(mktemp)
-awk '/^# ── ZapFast \(Windows app/,/^rm -f "\$PS_ZAPFAST"$/' \
-    "$DOTFILES/os/wsl/up.sh" > "$_ZAPFAST_PS"
-
-check_has "up.sh: zapfast seeds a pinned MSI (release URL built from the pin)" \
-    'zapfast/releases/download/v\$version' "$_ZAPFAST_PS"
-
-check_has "up.sh: zapfast verifies the downloaded MSI against the pin" \
-    '\$actual -ne \$sha' "$_ZAPFAST_PS"
-
-# Bumping the pin must move the version AND both arch hashes together; the
-# runtime Get-FileHash mismatch is what catches a half-done bump, this only
-# catches a hash being dropped. Both values are checked against the release's
-# checksums.txt when they change.
-check "up.sh: zapfast pins one sha256 per arch (x86_64 + aarch64)" \
-    bash -c '[ "$(grep -oE "\b[0-9A-F]{64}\b" "$1" | wc -l | tr -d " ")" -eq 2 ]' \
-    _ "$_ZAPFAST_PS"
-
-check_has "up.sh: zapfast stops only a self-updating (>= 0.20.0) install" \
-    '0\.20\.0' "$_ZAPFAST_PS"
-
-check_has "up.sh: zapfast treats reboot exit codes as success (3010/1641)" \
-    '-notin 0, 3010, 1641' "$_ZAPFAST_PS"
-
-check_has "up.sh: zapfast sentinel matches both app names (FastsApp pre-0.13)" \
-    "DisplayName -match 'ZapFast\|FastsApp'" "$_ZAPFAST_PS"
-
-rm -f "$_ZAPFAST_PS"
-
-check_has "winget.txt: zapfast documented as up.sh-seeded (no winget ID)" \
-    '^# ZapFast' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_not "winget.txt: zapfast not listed as a winget ID (no manifest exists)" \
-    '^[^#]*[Zz]ap[Ff]ast' "$DOTFILES/os/wsl/windows/winget.txt"
 
 # MeetingReminder is tapless on macOS (GitHub-release DMG only; brew refuses a
 # tap dir that isn't its own git repo, so the seed lives in bootstrap.sh, not a
@@ -2111,36 +1836,6 @@ check_not "hosts/mbpm3: fly absent from mise configs (workbench owns it)" \
 check_not "hosts/mbpm3: fly not floating on latest" \
     '^fly[[:space:]]*= "latest"' "$DOTFILES/hosts/mbpm3/mise/.mise.toml"
 
-check_has "winget.txt: Bitwarden present" \
-    'Bitwarden.Bitwarden' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Brave present" \
-    'Brave.Brave' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Obsidian present" \
-    'Obsidian.Obsidian' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Flameshot present" \
-    'Flameshot.Flameshot' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: komorebi present" \
-    'komorebi' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: whkd present" \
-    'whkd' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: PyCharm Community present" \
-    'JetBrains.PyCharm.Community' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Firefox Developer Edition present" \
-    'Mozilla.Firefox.DeveloperEdition' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Git for Windows present (required for GCM in gitconfig-wsl)" \
-    'Git.Git' "$DOTFILES/os/wsl/windows/winget.txt"
-
-check_has "winget.txt: Paseo present (parity with cask paseo)" \
-    'Paseo.Paseo' "$DOTFILES/os/wsl/windows/winget.txt"
-
 # ── Base sets: packages common to every machine of a platform ────────────────
 BREW_BASE="$DOTFILES/os/macos/brew/.Brewfile-base"
 
@@ -2155,35 +1850,31 @@ for _pkg in wireguard-tools pstree mosh ffmpeg; do
         "brew \"$_pkg\"" "$BREW_BASE"
 done
 
-# Set 1: cross-platform desktop apps — each base macOS cask has a winget twin
-# and a Linux owner. Third column: a flatpak ID in os/linux/flatpak.txt, or
-# APT (bootstrap wanted array), DEB (Paseo pinned .deb), SKIP (documented
-# exclusion). Aerospace and AppCleaner are macOS-only; komorebi/whkd/Git.Git
-# are Windows-only. ZapFast has no winget manifest: its Windows side is seeded
-# by up.sh's pinned MSI block and its Linux side comes from the plenty apt repo
-# (both guarded above/below), so no parity row is possible until a manifest
-# exists. Firefox DE is SKIP on Linux: Mint's apt Firefox
-# fills the secondary-browser slot, and flathub carries no Firefox.
+# Set 1: cross-platform desktop apps — each base macOS cask has a Linux
+# install owner: a flatpak ID in os/linux/flatpak.txt, APT (bootstrap wanted
+# array), DEB (Paseo pinned .deb) or SKIP (documented exclusion). Aerospace,
+# AppCleaner and Firefox DE are macOS-only / SKIP on Linux. ZapFast comes from
+# the plenty apt repo on Linux (guarded below).
 check "os/linux/flatpak.txt exists" test -f "$DOTFILES/os/linux/flatpak.txt"
-while IFS='|' read -r _cask _wid _linux; do
-    check "parity: $_cask (brew) ↔ $_wid (winget)" bash -c \
-        'grep -q "cask \"$1\"" "$2" && grep -qx "$3" "$4"' \
-        _ "$_cask" "$BREW_BASE" "$_wid" "$DOTFILES/os/wsl/windows/winget.txt"
+while IFS='|' read -r _cask _linux; do
+    check "parity: $_cask (brew) ↔ Linux owner" bash -c \
+        'grep -q "cask \"$1\"" "$2"' \
+        _ "$_cask" "$BREW_BASE"
     case "$_linux" in
         APT|DEB|SKIP) ;;
         *) check "parity: $_cask (brew) ↔ $_linux (linux flatpak)" \
                grep -qxF "$_linux" "$DOTFILES/os/linux/flatpak.txt" ;;
     esac
 done <<'PARITY'
-alacritty|Alacritty.Alacritty|APT
-bitwarden|Bitwarden.Bitwarden|com.bitwarden.desktop
-brave-browser|Brave.Brave|com.brave.Browser
-obsidian|Obsidian.Obsidian|md.obsidian.Obsidian
-vscodium|VSCodium.VSCodium|com.vscodium.codium
-flameshot-org-flameshot|Flameshot.Flameshot|APT
-telegram|Telegram.TelegramDesktop|org.telegram.desktop
-firefox@developer-edition|Mozilla.Firefox.DeveloperEdition|SKIP
-paseo|Paseo.Paseo|DEB
+alacritty|APT
+bitwarden|com.bitwarden.desktop
+brave-browser|com.brave.Browser
+obsidian|md.obsidian.Obsidian
+vscodium|com.vscodium.codium
+flameshot-org-flameshot|APT
+telegram|org.telegram.desktop
+firefox@developer-edition|SKIP
+paseo|DEB
 PARITY
 
 # ── Ownership drift guards ───────────────────────────────────────────────────
@@ -2309,9 +2000,6 @@ check "bootstrap: ensure_nerd_font called for linux" bash -c "
     grep -q 'platform.*linux' '$DOTFILES/bootstrap.sh' &&
     grep -q 'ensure_nerd_font' '$DOTFILES/bootstrap.sh'
 "
-
-check_has "up.sh: font PS1 script targets NerdFontMono" \
-    'NerdFontMono' "$DOTFILES/os/wsl/up.sh"
 
 check_has "alacritty base.toml: font family is CaskaydiaCove Nerd Font Mono" \
     'CaskaydiaCove Nerd Font Mono' \
@@ -3047,8 +2735,7 @@ if [[ -d "$DOTFILES/base/tokentelemetry" ]]; then
         '^\s+build:' "$_TT_COMPOSE"
 
     # Compose file must parse cleanly (skip if docker / compose plugin
-    # not callable — Docker Desktop's WSL shim makes `command -v docker`
-    # succeed even when WSL integration is off for this distro).
+    # not callable).
     # `docker compose config -q` is purely client-side; daemon-up is NOT required.
     if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
         check "tt: compose file parses" \
@@ -3479,19 +3166,8 @@ check "bootstrap: main calls ensure_magpie_autostart after apply_magpie" \
         grep -A1 -E "^[[:space:]]*apply_magpie$" "$1" | grep -qE "^[[:space:]]*ensure_magpie_autostart$"' _ "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: ensure_magpie_autostart turns on the mac app autostart" \
     'magpie autostart on' "$DOTFILES/bootstrap.sh"
-check_has "bootstrap: ensure_magpie_autostart installs the daemon on linux/wsl" \
+check_has "bootstrap: ensure_magpie_autostart installs the daemon on linux" \
     'magpie daemon install' "$DOTFILES/bootstrap.sh"
-# Both hooks that run magpie must refuse a Windows-interop binary on WSL: the
-# applier would get a native data dir and re-add every provider, and daemon
-# install would install a Windows-side service. One guard per hook.
-check "bootstrap: both magpie hooks refuse a Windows-interop binary (WSL guard)" \
-    python3 -c '
-import sys
-lines = open(sys.argv[1]).read().splitlines()
-n = sum(1 for l in lines
-        if l.lstrip().startswith('\''if [[ "$bin" =='\'')
-        and "/mnt/c/*" in l and "/WindowsApps/" in l)
-sys.exit(0 if n >= 2 else 1)' "$DOTFILES/bootstrap.sh"
 # README used to claim "no model shrink"; `provider set <id> models=a,b` replaces
 # the whole exposed list, so an explicit shorter list DOES shrink it.
 check_not "magpie: README drops the wrong 'no model shrink' claim (set replaces the list)" \
@@ -4367,7 +4043,7 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             grep -qx "provider add opencode-go sk-LEAKCANARY-9f3a id=opencode-go-personal" "$d/calls" || exit 1
             python3 -c "import json,sys; ids=[p[\"id\"] for p in json.load(open(sys.argv[1]))[\"providers\"]]; assert ids == [\"opencode-go-personal\"], ids" "$d/cfg/magpie/providers.json"' _ "$_MAGPIE_APPLY"
     # The live file comes from `magpie data`, not from XDG_CONFIG_HOME: a magpie
-    # resolving to another data dir (WSL interop) must still be applied where it reads.
+    # resolving to another data dir must still be applied where it reads.
     check "magpie-apply: the live file is magpie's data dir, not XDG_CONFIG_HOME" \
         bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go","keyEnv":"OPENCODE_WORK_API_KEY"}]}'\'' "" '\''set -gx OPENCODE_WORK_API_KEY "sk-LEAKCANARY-9f3a"'\'') || exit 1
             trap "rm -rf \"$d\"" EXIT
@@ -4481,7 +4157,7 @@ if command -v fish >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
             case "$out" in *"opencode-go fallback set"*) ;; *) exit 1;; esac
             test ! -s "$d/calls"' _ "$_MAGPIE_APPLY"
     # A `magpie data` path that is not an absolute POSIX path means the magpie on
-    # PATH is resolving outside this OS (the Windows binary through WSL interop):
+    # PATH is resolving outside this OS:
     # Python treats `C:\...` as relative and would re-add every provider each run.
     check "magpie-apply: a non-POSIX data dir from magpie data exits 1 and makes no mutating magpie call" \
         bash -c 'd=$(_magpie_sandbox '\''{"providers":[{"id":"opencode-go","preset":"opencode-go"}]}'\'') || exit 1
@@ -4971,8 +4647,7 @@ check_has "wt: the contract records that the hook links the team harness files" 
 
 # End to end through the real binary: full mode only (it creates a worktree and waits for
 # a pre-start hook), and only with a USABLE wt — command -v is not enough, since a mise
-# shim with no version selected answers "No version is set for shim", and WSL leaks
-# Windows Terminal's wt.exe through interop.
+# shim with no version selected answers "No version is set for shim".
 _wt_usable=0
 case $(command -v wt 2>/dev/null) in
     ""|/mnt/*) ;;
@@ -5485,7 +5160,7 @@ check_not "pig: bootstrap never installs the other Go rewrite" \
 # in one of the files that must name it — the naming rule (spec + gotchas), the
 # README section that tells a reader which project is meant, and the one refusal that
 # quotes the discriminator. Anywhere else is a review event. TODO.md left this list
-# when its WSL-migration item went; re-add it rather than a new file if it names it again.
+# when its migration item went; re-add it rather than a new file if it names it again.
 check_has "naming: the spec carries the naming rule (impostor named once, by name)" \
     "$_ZORO_IMPOSTOR" "$DOTFILES/docs/AGENT-SAFETY.md"
 check_has "naming: gotchas carry the one-command discriminator" \
@@ -5818,18 +5493,17 @@ fi
 # ── Paseo ──────────────────────────────────────────────────────────────────
 # macOS: Paseo Desktop bundles its own daemon and CLI (self-updating), so the
 # repo owns only the host daemon config (hosts/mbpm3) plus desktop settings
-# (os/macos). Linux/WSL: the CLI/daemon comes from mise (npm:@getpaseo/cli,
-# linux); the shared systemd --user unit is stowed from os/linux/paseo, WSL's
-# loopback daemon config from os/wsl/paseo, x13yg2's from hosts/x13yg2/paseo, and
-# desktop settings from os/linux/paseo-desktop (Windows copy pushed by
-# os/wsl/up.sh). The daemon reads its
-# intent from config.json (listen, hostnames, providers, profiles) and writes
-# back only on explicit edits (`paseo daemon config set` / app Settings panes).
+# (os/macos). Linux: the CLI/daemon comes from mise (npm:@getpaseo/cli, linux);
+# the shared systemd --user unit is stowed from os/linux/paseo, the x13yg2 and
+# x1eg2 daemon configs from hosts/<host>/paseo, and desktop settings from
+# os/linux/paseo-desktop. The daemon reads its intent from config.json (listen,
+# hostnames, providers, profiles) and writes back only on explicit edits
+# (`paseo daemon config set` / app Settings panes).
 section "Paseo (daemon config + desktop settings)"
 
-# Shared daemon-config assertions, run once per host/platform config. macOS
-# keeps daemon.listen on the host's Tailscale name (hosts/mbpm3); WSL listens
-# on 127.0.0.1:6768 for the Windows desktop app's localhost connection.
+# Shared daemon-config assertions, run once per host/platform config. macOS and
+# native Linux hosts keep daemon.listen on loopback plus the host's Tailscale
+# name.
 _check_paseo_common() {
     local label="$1" cfg="$2" launcher="$3"
     check "$label daemon config is valid JSON" \
@@ -5977,45 +5651,13 @@ check "paseo: only config.json is tracked from ~/.paseo" \
     bash -c 'test "$(git -C "$1" ls-files hosts/mbpm3/paseo)" = "hosts/mbpm3/paseo/.paseo/config.json"' \
     _ "$DOTFILES"
 
-# WSL daemon config: os/wsl/paseo is loopback-only (127.0.0.1:6768) so the
-# Windows desktop app reaches it via WSL2 localhost forwarding; relay off, no
-# plugins. The shared os/linux/paseo package is the systemd --user unit only.
-_PASEO_WSL_CFG="$DOTFILES/os/wsl/paseo/.paseo/config.json"
 _PASEO_LINUX_UNIT="$DOTFILES/os/linux/paseo/.config/systemd/user/paseo.service"
-check "paseo (WSL): daemon config ships in os/wsl/paseo" \
-    test -f "$_PASEO_WSL_CFG"
-_check_paseo_common "paseo (WSL):" "$_PASEO_WSL_CFG" "/home/sett/bin/paseo-agent-env"
-check "paseo (WSL): daemon listens only on 127.0.0.1:6768" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1])).get("daemon") or {}
-if d.get("listen") != "127.0.0.1:6768":
-    sys.exit("WSL daemon.listen must be 127.0.0.1:6768, got %r" % (d.get("listen"),))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): relay is disabled" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1])).get("daemon") or {}
-if (d.get("relay") or {}).get("enabled") is not False:
-    sys.exit("WSL daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): no plugins block ships in the WSL daemon config" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-if "plugins" in d or "pluginRegistries" in d or d.get("pluginsEnabled") not in (None, False):
-    sys.exit("WSL config carries plugin state: %r" % ({k: d.get(k) for k in ("plugins", "pluginRegistries", "pluginsEnabled")},))
-' "$_PASEO_WSL_CFG"
-check "paseo (WSL): only config.json is tracked from os/wsl/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/paseo | sort)" = "os/wsl/paseo/.paseo/config.json"' \
-    _ "$DOTFILES"
 
 # Native Linux daemon configs live in the host layer (per-machine MagicDNS
 # name); the shared os/linux/paseo package owns the systemd unit. Both hosts
 # keep loopback first so local clients survive tailscaled being down, and add
 # the MagicDNS name as a second listener. UI-installed plugins live in the
-# config where installed (x1eg2 starts without x13yg2's per-host plugin paths;
-# WSL keeps its config plugin-free).
+# config where installed (x1eg2 starts with its own per-host plugin paths).
 for _paseo_host in x13yg2 x1eg2; do
     _PASEO_CFG="$DOTFILES/hosts/$_paseo_host/paseo/.paseo/config.json"
     check "paseo ($_paseo_host): daemon config ships in hosts/$_paseo_host/paseo" \
@@ -6077,42 +5719,11 @@ check "paseo: only desktop-settings.json is tracked from ~/Library/Application S
     bash -c 'test "$(git -C "$1" ls-files os/macos/paseo)" = "os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"' \
     _ "$DOTFILES"
 
-# WSL Windows GUI: the app's built-in daemon must stay off so only the WSL
-# daemon on 127.0.0.1:6768 serves sessions. up.sh pushes this file to
-# %APPDATA%\Paseo\desktop-settings.json before the app's first launch.
-_PASEO_DSK_WSL="$DOTFILES/os/wsl/windows/paseo/desktop-settings.json"
-check "paseo (WSL): Windows desktop settings ship in os/wsl/windows/paseo" \
-    test -f "$_PASEO_DSK_WSL"
-check "paseo (WSL): Windows desktop settings valid JSON, built-in daemon off, no keep-running" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-if d.get("version") != 1:
-    sys.exit("unknown schema version: %r" % (d.get("version"),))
-daemon = (d.get("settings") or {}).get("daemon") or {}
-if daemon.get("manageBuiltInDaemon") is not False:
-    sys.exit("settings.daemon.manageBuiltInDaemon must be false: %r" % (daemon,))
-if daemon.get("keepRunningAfterQuit") is not False:
-    sys.exit("settings.daemon.keepRunningAfterQuit must be false: %r" % (daemon,))
-' "$_PASEO_DSK_WSL"
-check "paseo (WSL): only desktop-settings.json is tracked from os/wsl/windows/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/windows/paseo)" = "os/wsl/windows/paseo/desktop-settings.json"' \
-    _ "$DOTFILES"
-check_has "up.sh: pushes Paseo desktop settings to %APPDATA%/Paseo" \
-    'PASEO_DSK_WIN=.*WIN_APPDATA/Paseo/desktop-settings\.json' "$DOTFILES/os/wsl/up.sh"
-check_has "up.sh: Paseo desktop settings source is os/wsl/windows/paseo" \
-    'PASEO_DSK_SRC=.*paseo/desktop-settings\.json' "$DOTFILES/os/wsl/up.sh"
-check_has "up.sh: copies Paseo desktop settings idempotently (cp -f)" \
-    'cp -f "\$PASEO_DSK_SRC" "\$PASEO_DSK_WIN"' "$DOTFILES/os/wsl/up.sh"
-
-# Native Linux desktop GUI: same settings contract as WSL, at
-# ~/.config/Paseo/desktop-settings.json. Own os/linux package so WSL's explicit
-# os/linux stow list never receives the Linux app's settings.
+# Native Linux desktop GUI: ~/.config/Paseo/desktop-settings.json, its own
+# os/linux package so the shared unit package stays unit-only.
 _PASEO_DSK_LINUX="$DOTFILES/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
 check "paseo (Linux): desktop settings ship in os/linux/paseo-desktop" \
     test -f "$_PASEO_DSK_LINUX"
-check "paseo (Linux): desktop settings match the WSL/Windows copy" \
-    cmp -s "$_PASEO_DSK_LINUX" "$_PASEO_DSK_WSL"
 check "paseo (Linux): desktop settings valid JSON, built-in daemon off, no keep-running" \
     python3 -c '
 import json, sys
@@ -6129,7 +5740,7 @@ check "paseo (Linux): only desktop-settings.json is tracked from os/linux/paseo-
     bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/linux/paseo-desktop)" = "os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"' \
     _ "$DOTFILES"
 
-# Shared agent launcher used by both configs (macOS /Users/sett, WSL /home/sett).
+# Shared agent launcher used by both configs (macOS /Users/sett, Linux /home/sett).
 _PAE="$DOTFILES/base/paseo/bin/paseo-agent-env"
 check "paseo-agent-env: is executable (Paseo execs it directly)" test -x "$_PAE"
 # No .sh suffix, so the shellcheck pass over every script never sees it.
@@ -6193,9 +5804,7 @@ check "paseo: the app's own install (skills, ~/.local/bin/paseo) is not tracked"
 # would replace the link with a plain file and the repo copy would go stale
 # without an error — catch that here. Absent on CI, hence the skip.
 if [[ -e "$HOME/.paseo/config.json" || -L "$HOME/.paseo/config.json" ]]; then
-    if grep -qi microsoft /proc/version 2>/dev/null; then
-        _PASEO_LIVE_TRACKED="$DOTFILES/os/wsl/paseo/.paseo/config.json"
-    elif [ -e "$DOTFILES/hosts/$HOST/paseo/.paseo/config.json" ]; then
+    if [ -e "$DOTFILES/hosts/$HOST/paseo/.paseo/config.json" ]; then
         _PASEO_LIVE_TRACKED="$DOTFILES/hosts/$HOST/paseo/.paseo/config.json"
     else
         _PASEO_LIVE_TRACKED=""
@@ -6213,9 +5822,8 @@ else
         "no live paseo home on this host (CI)"
 fi
 
-# The Linux daemon (native Linux and WSL alike) is owned by the stowed systemd
-# --user unit. Gate on the live pieces so CI and non-Paseo hosts skip instead of
-# failing on absent systemd.
+# The Linux daemon is owned by the stowed systemd --user unit. Gate on the live
+# pieces so CI and non-Paseo hosts skip instead of failing on absent systemd.
 if command -v systemctl >/dev/null 2>&1 \
     && [[ -e "$HOME/.config/systemd/user/paseo.service" || -L "$HOME/.config/systemd/user/paseo.service" ]]; then
     check "paseo (Linux): systemd --user paseo.service is active" \
@@ -6321,8 +5929,6 @@ check_has "bootstrap: ensure_paseo_daemon defined" \
     '^ensure_paseo_daemon\(\)' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: ensure_paseo_daemon reloads and enables systemd --user paseo.service" \
     'systemctl --user enable --now paseo\.service' "$DOTFILES/bootstrap.sh"
-check_has "bootstrap: ensure_paseo_daemon refuses Windows-interop paseo" \
-    'bin.*== /mnt/c/\*' "$DOTFILES/bootstrap.sh"
 check "bootstrap: ensure_paseo_daemon called from main after ensure_mise" \
     bash -c 'c=$(grep -n "^ *ensure_paseo_daemon$" "$1" | tail -1 | cut -d: -f1)
         m=$(grep -n "^ *ensure_mise$" "$1" | head -1 | cut -d: -f1)
@@ -6337,8 +5943,6 @@ check_has "bootstrap: main calls ensure_paseo_desktop_linux" \
     '^ *ensure_paseo_desktop_linux$' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: _ensure_paseo_config pairs Linux desktop settings" \
     'os/linux/paseo-desktop/\.config/Paseo/desktop-settings\.json' "$DOTFILES/bootstrap.sh"
-check_has "bootstrap: _ensure_paseo_config pairs WSL config from os/wsl" \
-    'os/wsl/paseo/\.paseo/config\.json' "$DOTFILES/bootstrap.sh"
 # End-to-end for the ordering above: a plain ~/.paseo/config.json is a FATAL
 # conflict for _stow_preflight, so a run WITHOUT the backup aborts and one with
 # it proceeds. Both halves are asserted, or the test would pass on a preflight
@@ -6422,27 +6026,6 @@ if command -v stow >/dev/null 2>&1; then
 else
     _skip "bootstrap: _ensure_paseo_config backs up differing desktop settings" "stow not installed"
 fi
-
-# WSL uses the os/wsl/paseo loopback config; the Windows desktop settings are
-# pushed by up.sh, so the macOS/Linux desktop-settings pairs are ignored there.
-check_full "bootstrap: _ensure_paseo_config uses os/wsl config on WSL and ignores desktop settings" \
-    bash -c 'd=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
-        mkdir -p "$d/dotfiles/os/wsl/paseo/.paseo" "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo" "$d/dotfiles/os/linux/paseo-desktop/.config/Paseo" "$d/.paseo" "$d/Library/Application Support/Paseo" "$d/.config/Paseo"
-        printf "%s" "{\"daemon\": {\"listen\": \"tracked-wsl\"}}" > "$d/dotfiles/os/wsl/paseo/.paseo/config.json"
-        printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json"
-        printf "%s" "{\"version\": 1}" > "$d/dotfiles/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
-        printf "%s" "{\"daemon\": {\"listen\": \"live-wsl\"}}" > "$d/.paseo/config.json"
-        printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/Library/Application Support/Paseo/desktop-settings.json"
-        printf "%s" "{\"version\": 1, \"settings\": {}}" > "$d/.config/Paseo/desktop-settings.json"
-        sed "/^main \"\$@\"$/d" "$1" > "$d/bootstrap.sh" || exit 1
-        env HOME="$d" DOTFILES="$d/dotfiles" bash -c "source \"$d/bootstrap.sh\"; host=h; platform=wsl; _ensure_paseo_config" >/dev/null 2>&1 || exit 1
-        test ! -e "$d/.paseo/config.json" || exit 1
-        b=$(ls "$d"/.paseo/config.json.pre-dotfiles-* 2>/dev/null | head -1)
-        test -n "$b" || exit 1
-        grep -q "live-wsl" "$b" || exit 1
-        test -f "$d/Library/Application Support/Paseo/desktop-settings.json" || exit 1
-        test -f "$d/.config/Paseo/desktop-settings.json" || exit 1
-        exit 0' _ "$DOTFILES/bootstrap.sh"
 
 # Claude Code reports turn/session events to the daemon through its hooks, but
 # only inside a Paseo terminal: PASEO_TERMINAL_ID is set there and nowhere else,
@@ -7099,19 +6682,6 @@ check_not "bootstrap.sh: no bash-4 associative arrays (fresh macOS has bash 3.2)
 # silent fall-through to the interactive prompt.
 check_has "bootstrap.sh: a set-but-unreadable DOTFILES_KEY is reported" \
     'DOTFILES_KEY is set but is not a readable file' "$DOTFILES/bootstrap.sh"
-# /etc/wsl.conf is root-owned and hand-tuned on real machines: keep the old one.
-check_has "bootstrap.sh: /etc/wsl.conf is backed up before it is replaced" \
-    'wsl.conf.bak-' "$DOTFILES/bootstrap.sh"
-
-# The Windows-side SSH dir is shared with the Windows user; never wipe it.
-check_has "up.sh: rescues a hand-edited Windows ssh config.d before the copy" \
-    'config.d.bak-' "$DOTFILES/os/wsl/up.sh"
-# A renamed/imported WSL distro must not leave a dead default terminal profile.
-check_has "up.sh: VSCodium profile distro comes from WSL_DISTRO_NAME" \
-    'WSL_DISTRO_NAME' "$DOTFILES/os/wsl/up.sh"
-check_has "vscodium settings: WSL terminal profile is a placeholder, not a distro" \
-    '__WSL_DISTRO__' "$DOTFILES/os/wsl/windows/vscodium/settings.json"
-
 # `^\+` alone matched the '+++ b/<path>' header, so a clean file whose NAME held a
 # stem was blocked. Start the scan at the first hunk header instead.
 check "pre-commit: leak scan starts at the hunk header (no filename hit)" \
@@ -7142,12 +6712,6 @@ check_not "tt.fish: no undefined frontend_port variable" \
 # A failed compose printed a green tick.
 check_has "tt.fish: a failed compose call is reported, not celebrated" \
     'if not __tt_compose' "$DOTFILES/base/fish/.config/fish/functions/tt.fish"
-
-# fish treats an empty value as set, so an early failed lookup poisoned the cache.
-check_has "wsl.fish: the Windows path cache only stores a non-empty result" \
-    'test -n "\$_localappdata"' "$DOTFILES/base/fish/.config/fish/conf.d/wsl.fish"
-check_has "wsl.fish: the WSL guard does not fork uname on every shell" \
-    'set -q WSL_DISTRO_NAME' "$DOTFILES/base/fish/.config/fish/conf.d/wsl.fish"
 
 # pipefail + a grep that matched nothing killed the whole status script; the
 # substring filter also hid real addresses like 192.168.127.5.

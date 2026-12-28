@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap dotfiles across macOS, WSL2, and Linux.
+# Bootstrap dotfiles across macOS and Linux.
 # Idempotent: safe to re-run. Installs prerequisites if missing,
 # then symlinks configs via GNU stow.
 #
@@ -7,8 +7,7 @@
 #   1. Privileged gate — prompts when a terminal is available; skips and
 #      records privileged steps when it is not (no tty and no cached ticket)
 #   2. Non-interactive — zero prompts; sudo only via phase 1's kept-alive ticket
-#   3. Windows-side setup (WSL only)
-#   4. Final report
+#   3. Final report
 
 set -euo pipefail
 
@@ -25,13 +24,13 @@ err()  { printf '\033[1;31m==>\033[0m %b\n' "$*" >&2; exit 1; }
 # ── Sudo keepalive ─────────────────────────────────────────────────────────────
 # Prompts for sudo once (if needed) and keeps the ticket alive for the rest of
 # the script via a background sudo -v -n loop. This avoids mid-script password
-# prompts on long operations (up.sh → ensure_system_tools, etc.).
+# prompts on long operations (ensure_system_tools, etc.).
 # Call ensure_sudo at the start of any path that needs elevation.
 #
 # A cached ticket gets the same background loop as a freshly entered password:
-# bootstrap's privileged phase runs early, but up.sh's Windows-side work can
-# outlast the 15-minute ticket, and "it started with a ticket already cached"
-# is exactly the run where nobody expects a password prompt to reappear.
+# bootstrap's privileged phase runs early, but package installs can outlast the
+# 15-minute ticket, and "it started with a ticket already cached" is exactly
+# the run where nobody expects a password prompt to reappear.
 # Start time (field 20 of /proc/<pid>/stat, past the comm field) identifies a PID
 # *incarnation*: a recycled PID gets a different one.
 _proc_start() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
@@ -72,7 +71,7 @@ ensure_sudo() {
     # on this host forever, which is worse than the expiry it exists to prevent.
     # The tick cap bounds it even if that predicate is ever wrong.  (`$$` is the
     # main shell even inside a subshell, and /proc is fine here — ensure_sudo only
-    # runs on Linux/WSL.)  Fds are detached on purpose: an orphaned `sleep` must
+    # runs on Linux.)  Fds are detached on purpose: an orphaned `sleep` must
     # not hold bootstrap's stdout open, or a `bootstrap.sh | tee log` never sees
     # EOF (docs/GOTCHAS.md).
     local _self_start; _self_start="$(_proc_start "$$")"
@@ -102,13 +101,7 @@ _report_privileged_skips() {
 detect_platform() {
     case "$(uname -s)" in
         Darwin) echo macos ;;
-        Linux)
-            if [[ -e /proc/sys/fs/binfmt_misc/WSLInterop ]] || [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
-                echo wsl
-            else
-                echo linux
-            fi
-            ;;
+        Linux)  echo linux ;;
         *) err "unsupported OS: $(uname -s)" ;;
     esac
 }
@@ -165,10 +158,9 @@ _resolve_gitcrypt_key() {
 # ── System package installation ───────────────────────────────────────────────
 # Installs all system-level prerequisites in one batch per platform.
 # macOS: brew + stow + git-crypt + fish  (non-interactive; no sudo)
-# Linux/WSL: one apt/dnf/pacman transaction — stow, git-crypt, fish,
+# Linux: one apt/dnf/pacman transaction — stow, git-crypt, fish,
 #   plus all tools that mise cannot provide (tig, graphviz, pstree, mosh,
-#   wireguard-tools, gcc, make, unzip, xclip, pinentry-tty, ± pinentry-gtk2,
-#   ± alacritty).
+#   wireguard-tools, gcc, make, unzip, xclip, pinentry-tty, alacritty).
 
 # Mapping from command name → package name where they differ per manager.
 # Key is the command; value is the installable package name.
@@ -221,10 +213,10 @@ _detect_pkg_mgr() {
 }
 
 _ensure_third_party_apt_repos() {
-    # Third-party apt repos, native Linux only (WSL keeps the Windows-side
-    # clients, macOS uses brew). Idempotent: an existing source list or an
-    # installed command is left alone; a failed fetch warns and skips so the rest
-    # of the system tools still install. Two apps need one:
+    # Third-party apt repos, Linux only (macOS uses brew). Idempotent: an
+    # existing source list or an installed command is left alone; a failed
+    # fetch warns and skips so the rest of the system tools still install.
+    # Two apps need one:
     # - tailscale has no package in the distro repos: its own key + source list.
     # - zapfast has no distro package and no flathub ID, and its GitHub .deb has
     #   no self-updater, so the signed "plenty" repo (shared with Takt) owns the
@@ -337,22 +329,18 @@ _install_system_packages() {
                 fi
             done
             ;;
-        linux|wsl)
+        linux)
             local mgr; mgr="$(_detect_pkg_mgr)"
             [[ -n "$mgr" ]] || err "no known package manager found"
 
             local wanted=(stow git-crypt fish tig dot pstree mosh wg gcc make unzip xclip pinentry-tty ffmpeg)
-            if [[ "$platform" == "wsl" ]]; then
-                wanted+=(pinentry-gtk2)   # gtk pinentry for WSLg; xclip for tmux clipboard
-            else
-                # native Linux: terminal, screenshots (apt beats the flatpak
-                # sandbox for Flameshot's save path), containers (macOS uses
-                # colima), VPN (tailscale ships a third-party apt repo) and
-                # WhatsApp (zapfast from the signed plenty repo above)
-                wanted+=(alacritty flameshot docker tailscale zapfast flatpak wl-copy)
-                if [[ "$mgr" == "apt" ]]; then
-                    _ensure_third_party_apt_repos
-                fi
+            # terminal, screenshots (apt beats the flatpak sandbox for
+            # Flameshot's save path), containers (macOS uses colima), VPN
+            # (tailscale ships a third-party apt repo) and WhatsApp (zapfast
+            # from the signed plenty repo above)
+            wanted+=(alacritty flameshot docker tailscale zapfast flatpak wl-copy)
+            if [[ "$mgr" == "apt" ]]; then
+                _ensure_third_party_apt_repos
             fi
 
             local missing=()
@@ -381,55 +369,6 @@ _install_system_packages() {
             ;;
         *) err "unsupported platform: $platform" ;;
     esac
-}
-
-# ── WSL privileged helpers ────────────────────────────────────────────────────
-
-_ensure_wsl_conf() {
-    local src="$DOTFILES/os/wsl/windows/wsl.conf"
-    [[ -f "$src" ]] || { warn "wsl.conf not found at $src — skipping"; return 0; }
-    if sudo test -f /etc/wsl.conf; then
-        if [[ "$(sudo cat /etc/wsl.conf)" == "$(cat "$src")" ]]; then
-            log "/etc/wsl.conf unchanged"
-            return 0
-        fi
-        local bak
-        bak="/etc/wsl.conf.bak-$(date +%Y-%m-%d)"
-        # Keep the FIRST backup of the day: a second differing run would otherwise
-        # overwrite the hand-tuned original with the copy this script installed.
-        if ! sudo test -e "$bak"; then
-            sudo cp -f /etc/wsl.conf "$bak"
-            warn "/etc/wsl.conf differed from $src — backed up to $bak"
-        else
-            warn "/etc/wsl.conf differed from $src — original already saved at $bak"
-        fi
-    fi
-    log "installing /etc/wsl.conf"
-    sudo cp -f "$src" /etc/wsl.conf
-}
-
-_ensure_wsl_gpg() {
-    # gpg-agent does NOT expand ~ in pinentry-program; the path must be absolute.
-    # Write gpg-agent.conf with $HOME expanded at install time — same pattern as
-    # ensure_macos_gpg.  Moved here from os/wsl/up.sh so the privileged phase
-    # owns all gpg-agent config.
-    mkdir -p "$HOME/.gnupg"
-    chmod 700 "$HOME/.gnupg"
-    [ -L "$HOME/.gnupg/gpg-agent.conf" ] && rm -f "$HOME/.gnupg/gpg-agent.conf"
-    log "writing ~/.gnupg/gpg-agent.conf (pinentry-wsl, \$HOME expanded)"
-    cat > "$HOME/.gnupg/gpg-agent.conf" << EOF
-# gpg-agent.conf — WSL2  (written by bootstrap.sh; \$HOME expanded at install time)
-#
-# pinentry-wsl.sh dispatches to the right pinentry for each context:
-#   - VSCodium Remote WSL server (no TTY)  -> pinentry-gtk-2 via WSLg
-#   - Alacritty / interactive terminal     -> pinentry-gtk-2 via WSLg
-#   - Fallback (no display)                -> pinentry-curses / pinentry-tty
-pinentry-program $HOME/.gnupg/pinentry-wsl.sh
-default-cache-ttl 28800
-max-cache-ttl 86400
-EOF
-    chmod +x "$HOME/.gnupg/pinentry-wsl.sh" 2>/dev/null || true
-    gpg-connect-agent reloadagent /bye >/dev/null 2>&1 || true
 }
 
 # ── Non-interactive helpers ───────────────────────────────────────────────────
@@ -461,7 +400,7 @@ ensure_fisher() {
 
 ensure_nerd_font() {
     # Install CaskaydiaCove Nerd Font Mono — the font used in alacritty and VSCodium.
-    # macOS: handled by Brewfile-base cask. Windows/WSL: handled by up.sh.
+    # macOS: handled by Brewfile-base cask.
     # This function is for native Linux only.
     if grep -qi 'CaskaydiaCove' <<<"$(fc-list 2>/dev/null)"; then
         log "CaskaydiaCove Nerd Font already installed"
@@ -578,14 +517,12 @@ _ensure_paseo_config() {
     # package all fall straight through.
     #
     # Platform pairs: macOS uses hosts/<host>/paseo plus the desktop app's own
-    # settings (os/macos/paseo). Native Linux uses hosts/<host>/paseo plus
+    # settings (os/macos/paseo). Linux uses hosts/<host>/paseo plus
     # os/linux/paseo-desktop; the shared os/linux/paseo package is the systemd
-    # unit only. WSL uses the loopback os/wsl/paseo daemon config (the Windows
-    # desktop settings live on the Windows side and are pushed by up.sh, not
-    # stowed into WSL $HOME). The app writes desktop-settings.json through
-    # tempfile+rename without resolving symlinks (0.21.5/0.22.1 bundle,
-    # desktop-settings.js), so after an in-app toggle the live path is a plain
-    # file again and this must move it aside instead of letting preflight abort.
+    # unit only. The app writes desktop-settings.json through tempfile+rename
+    # without resolving symlinks (0.21.5/0.22.1 bundle, desktop-settings.js), so
+    # after an in-app toggle the live path is a plain file again and this must
+    # move it aside instead of letting preflight abort.
     local platform="${platform:-$(detect_platform)}"
     local live tracked backup
     local -a pairs=()
@@ -593,9 +530,6 @@ _ensure_paseo_config() {
         macos)
             pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
             pairs+=("$HOME/Library/Application Support/Paseo/desktop-settings.json|$DOTFILES/os/macos/paseo/Library/Application Support/Paseo/desktop-settings.json")
-            ;;
-        wsl)
-            pairs+=("$HOME/.paseo/config.json|$DOTFILES/os/wsl/paseo/.paseo/config.json")
             ;;
         *)
             pairs+=("$HOME/.paseo/config.json|$DOTFILES/hosts/$host/paseo/.paseo/config.json")
@@ -774,7 +708,7 @@ apply_magpie() {
     # startup.
     # No-op (never a failure) when the template, magpie, fish, or the fish
     # function is missing, so bootstrap still works on a host without magpie.
-    local template="$DOTFILES/base/magpie/desired.json" bin
+    local template="$DOTFILES/base/magpie/desired.json"
 
     if [[ ! -f "$template" ]]; then
         log "magpie: no desired.json template yet — skipping apply"
@@ -782,13 +716,6 @@ apply_magpie() {
     fi
     if ! command -v magpie >/dev/null 2>&1; then
         warn "magpie: not installed — pi's default provider (magpie on 127.0.0.1:3425) is unreachable until it is; skipping magpie-apply"
-        return 0
-    fi
-    bin="$(command -v magpie)"
-    # WSL interop can resolve `magpie` to the Windows binary under /mnt/c; the
-    # applier would then get a native Windows data dir and re-add every provider.
-    if [[ "$bin" == /mnt/c/* || "$bin" == *"/WindowsApps/"* ]]; then
-        warn "magpie: magpie resolves to a Windows binary ($bin) — skipping magpie-apply"
         return 0
     fi
     if ! command -v fish >/dev/null 2>&1; then
@@ -812,8 +739,8 @@ apply_greentile_bindings() {
     # Workspace count, WM/focus hotkeys and the extension enable flag live in
     # dconf, not in stowable files, so converge them here. greenTile's own
     # hotkeys ride the stowed settings-override.json, not this function.
-    # Skipped wherever the Cinnamon keybinding schema is absent (GNOME, WSL, CI)
-    # or the host has no greentile package.
+    # Skipped wherever the Cinnamon keybinding schema is absent (GNOME, CI) or
+    # the host has no greentile package.
     [[ -n "${host:-}" && -d "$DOTFILES/hosts/$host/greentile" ]] || return 0
     if ! command -v gsettings >/dev/null 2>&1; then
         return 0
@@ -867,7 +794,7 @@ apply_tablet_settings() {
     # 2026-12 Cinnamon tablet/rotation apply hook (x13yg2, hosts/x13yg2/tablet).
     # Auto-rotation is off by default (orientation-lock=true); the pen matrix
     # script rides the stowed autostart entry. Skipped wherever the Cinnamon
-    # touchscreen schema is absent (GNOME, WSL, CI) or the host has no tablet package.
+    # touchscreen schema is absent (GNOME, CI) or the host has no tablet package.
     [[ -n "${host:-}" && -d "$DOTFILES/hosts/$host/tablet" ]] || return 0
     if ! command -v gsettings >/dev/null 2>&1; then
         return 0
@@ -887,7 +814,7 @@ apply_flameshot_bindings() {
     # for the six screenshot media keys, so clear those and carry the Print
     # combos as custom keybindings instead. Print keeps the whole-screen
     # default, now via `flameshot full`. Skipped wherever the Cinnamon
-    # keybinding schema is absent (GNOME, WSL, macOS, CI); warns when flameshot
+    # keybinding schema is absent (GNOME, macOS, CI); warns when flameshot
     # is missing (bindings would point at nothing).
     if ! command -v gsettings >/dev/null 2>&1; then
         return 0
@@ -1043,10 +970,10 @@ ensure_magpie_autostart() {
     # plists outside $DOTFILES by design — app-written agents are foreign).
     # The menu-bar app and the headless daemon both serve port 3425, so they
     # must never be installed on the same host: macOS opens the app at login,
-    # Linux/WSL installs the systemd --user daemon.
+    # Linux installs the systemd --user daemon.
     # Never fails bootstrap; warns and leaves the rest to the next run.
-    local bin platform status
-    if ! bin="$(command -v magpie 2>/dev/null)"; then
+    local platform status
+    if ! command -v magpie >/dev/null 2>&1; then
         warn "magpie autostart: magpie not on PATH — pi's default provider stays unreachable; skipping"
         return 0
     fi
@@ -1055,12 +982,6 @@ ensure_magpie_autostart() {
         if ! magpie autostart on; then
             warn "magpie autostart: 'magpie autostart on' failed — run it by hand"
         fi
-        return 0
-    fi
-    # WSL interop can resolve `magpie` to the Windows binary under /mnt/c;
-    # installing the daemon from Linux would install a Windows-side service.
-    if [[ "$bin" == /mnt/c/* || "$bin" == *"/WindowsApps/"* ]]; then
-        warn "magpie autostart: magpie resolves to a Windows binary ($bin) — skipping daemon install"
         return 0
     fi
     if ! magpie daemon install; then
@@ -1129,33 +1050,18 @@ ensure_paseo_desktop_linux() {
 }
 
 ensure_paseo_daemon() {
-    # Linux and WSL run the Paseo daemon behind a stowed systemd --user unit; the
-    # unit is owned by os/linux/paseo (WSL stows the same package), not generated
-    # by the CLI (0.21.6 has no `daemon install`). On WSL the Windows desktop app
-    # is only a client (its built-in daemon is disabled by up.sh's
-    # desktop-settings push). Never fails bootstrap.
+    # Linux runs the Paseo daemon behind a stowed systemd --user unit; the unit
+    # is owned by os/linux/paseo, not generated by the CLI (0.21.6 has no
+    # `daemon install`). Never fails bootstrap.
     local platform="${platform:-$(detect_platform)}"
-    [[ "$platform" == "wsl" || "$platform" == "linux" ]] || return 0
+    [[ "$platform" == "linux" ]] || return 0
     local unit="$HOME/.config/systemd/user/paseo.service"
     if [[ ! -e "$unit" && ! -L "$unit" ]]; then
         log "paseo daemon: no systemd unit at $unit — skipping"
         return 0
     fi
-    local bin
-    if bin="$(command -v paseo 2>/dev/null)"; then
-        :
-    elif [[ -x "$HOME/.local/share/mise/shims/paseo" ]]; then
-        # Fresh bootstrap: mise shims are not on PATH until fish activation, but
-        # the unit starts the same absolute shim path.
-        bin="$HOME/.local/share/mise/shims/paseo"
-    else
+    if ! command -v paseo >/dev/null 2>&1 && [[ ! -x "$HOME/.local/share/mise/shims/paseo" ]]; then
         log "paseo daemon: paseo not on PATH — skipping"
-        return 0
-    fi
-    # WSL interop can resolve `paseo` to a Windows binary under /mnt/c; enabling
-    # a Linux systemd unit from that is not the daemon we want.
-    if [[ "$bin" == /mnt/c/* || "$bin" == *"/WindowsApps/"* ]]; then
-        warn "paseo daemon: paseo resolves to a Windows binary ($bin) — skipping systemd unit"
         return 0
     fi
     if ! command -v systemctl >/dev/null 2>&1; then
@@ -1182,8 +1088,7 @@ ensure_vscodium_extensions() {
     # Install VSCodium extensions from the canonical list used by all platforms.
     # macOS: called after brew bundle (which installs the VSCodium cask).
     # Linux: the flathub app (`ensure_flatpak_apps`), via its exported CLI.
-    # WSL/Windows: handled by up.sh via codium.cmd.
-    local ext_file="$DOTFILES/os/wsl/windows/vscodium/extensions.txt"
+    local ext_file="$DOTFILES/base/vscodium/extensions.txt"
     [[ -f "$ext_file" ]] || return 0
 
     local codium_cmd=""
@@ -1249,9 +1154,9 @@ ensure_flameshot_quarantine() {
 ensure_meeting_reminder() {
     # MeetingReminder (github.com/adamswbrown/meeting-reminder) ships GitHub
     # release DMGs only — no cask, no tap (brew rejects a tap dir that isn't
-    # its own git repo, so a dotfiles-hosted tap is out). Same shape as the
-    # ZapFast MSI block in os/wsl/up.sh: pinned version, sha256 verified
-    # before install, idempotent. Unlike ZapFast there is NO self-updater, so
+    # its own git repo, so a dotfiles-hosted tap is out). Pinned version,
+    # sha256 verified before install, idempotent. Unlike ZapFast there is NO
+    # self-updater, so
     # this pin IS the upgrade path: bump version+sha256 together (a check.sh
     # guard asserts the pair). Seed failure warns, never aborts bootstrap.
     local version="3.6.1"
@@ -1293,7 +1198,7 @@ ensure_meeting_reminder() {
 
 ensure_tmux_plugins() {
     # Plugins are sourced directly in tmux.conf (no TPM) to avoid TPM's
-    # startup overhead (~8 s on WSL from repeated tmux list-keys calls).
+    # startup overhead (repeated tmux list-keys calls).
     # This function clones each plugin if the directory is missing.
     local plugins_dir="$HOME/.config/tmux/plugins"
     mkdir -p "$plugins_dir"
@@ -1741,9 +1646,9 @@ stow_dir() {
         done <<< "$_unowned"
     fi
 
-    # Suppress the known stow BUG about absolute/relative mismatch — triggered
-    # by WSL cross-filesystem symlinks (e.g. ~/Downloads -> /mnt/c/...) that
-    # stow cannot own. Stow still completes correctly; the message is noise.
+    # Suppress the known stow BUG about absolute/relative mismatch for
+    # symlinks stow cannot own. Stow still completes correctly; the message is
+    # noise.
     stow --restow --no-folding -d "$parent" -t "$HOME" "${pkgs[@]}" \
         2> >(grep -v 'BUG in find_stowed_path' >&2)
 }
@@ -1792,9 +1697,8 @@ print(pl.get('Label', ''))
 
 ensure_macos_gpg() {
     # gpg-agent does NOT expand ~ in pinentry-program, so gpg-agent.conf
-    # must be written with $HOME expanded at install time — same pattern as
-    # the WSL pinentry in _ensure_wsl_gpg.  pinentry-ide.sh is stowed (static,
-    # no $HOME in it); only the conf is generated here.
+    # must be written with $HOME expanded at install time. pinentry-ide.sh is
+    # stowed (static, no $HOME in it); only the conf is generated here.
     mkdir -p "$HOME/.gnupg"
     chmod 700 "$HOME/.gnupg"
     [ -L "$HOME/.gnupg/gpg-agent.conf" ] && rm -f "$HOME/.gnupg/gpg-agent.conf"
@@ -1850,10 +1754,6 @@ _stow_preflight() {
     case "$platform" in
         macos) _sim_stow "$DOTFILES/os/macos" ;;
         linux) _sim_stow "$DOTFILES/os/linux" ;;
-        wsl)
-            _sim_stow "$DOTFILES/os/wsl" git gnupg alacritty paseo
-            _sim_stow "$DOTFILES/os/linux" paseo
-            ;;
     esac
 
     [[ -d "$DOTFILES/hosts/$host" ]] && _sim_stow "$DOTFILES/hosts/$host"
@@ -1958,21 +1858,13 @@ main() {
             # Brew + stow + git-crypt are non-interactive; install them now.
             _install_system_packages "$platform"
             ;;
-        linux|wsl)
+        linux)
             if ensure_sudo; then
                 # Single batched install: stow, git-crypt, fish, and all system tools
                 # that mise cannot provide.
                 _install_system_packages "$platform"
-                # WSL: install /etc/wsl.conf (moved here from up.sh so up.sh runs
-                # root-free, and so wsl.conf is in place before the rest of bootstrap).
-                if [[ "$platform" == "wsl" ]]; then
-                    _ensure_wsl_conf
-                fi
             else
                 _PRIV_SKIPPED+=("system packages (apt/dnf/pacman), third-party apt repos, docker group")
-                if [[ "$platform" == "wsl" ]]; then
-                    _PRIV_SKIPPED+=("/etc/wsl.conf")
-                fi
                 # Without stow nothing in phase 2 can converge — stop clearly.
                 command -v stow >/dev/null 2>&1 \
                     || err "stow is not installed and sudo was skipped — run 'sudo -v' in a terminal, then ./bootstrap.sh"
@@ -2013,23 +1905,11 @@ main() {
     stow_dir "$DOTFILES/base" git nvim ssh fish pi tmux alacritty mise sesh tokentelemetry claude worktrunk nono skills paseo
 
     # gnupg is stowed per-OS, not from base: macOS uses pinentry-ide,
-    # Linux/WSL use pinentry-tty. Both sources target the same file
+    # Linux uses pinentry-gnome3. Both sources target the same file
     # (gpg-agent.conf) so base/gnupg would cause a stow conflict.
     case "$platform" in
         macos) stow_dir "$DOTFILES/os/macos" ;;
         linux) stow_dir "$DOTFILES/os/linux" ;;
-        wsl)
-            # Explicit package list: os/wsl/windows/ is not a stow package.
-            # gnupg: WSL-specific config pointing to pinentry-wsl.sh.
-            # alacritty: WSL platform variant (wsl.exe shell); up.sh copies it
-            #            to Windows. Stowing keeps the WSL-side tree complete
-            #            and matches the os/linux layout on native Linux.
-            # paseo: os/linux/paseo is the systemd unit only; the loopback
-            #        daemon config lives in os/wsl/paseo (the Windows app needs
-            #        127.0.0.1:6768 via WSL2 localhost forwarding).
-            stow_dir "$DOTFILES/os/wsl" git gnupg alacritty paseo
-            stow_dir "$DOTFILES/os/linux" paseo
-            ;;
     esac
 
     if [[ -d "$DOTFILES/hosts/$host" ]]; then
@@ -2056,18 +1936,12 @@ main() {
         ensure_macos_gpg
     fi
 
-    # WSL: write gpg-agent.conf with $HOME expanded (moved out of up.sh so
-    # the privileged gate owns all gpg-agent config).
-    if [[ "$platform" == "wsl" ]]; then
-        _ensure_wsl_gpg
-    fi
-    # Linux native: gpg-agent.conf is stowed statically from os/linux/gnupg
-    # (pinentry-tty path is absolute: /usr/bin/pinentry-tty).
+    # Linux: gpg-agent.conf is stowed statically from os/linux/gnupg.
 
     # 2d. Install tools after configs are stowed so first-launch config is ready.
     # System tools were already installed in phase 1b.
     case "$platform" in
-        linux|wsl)
+        linux)
             ensure_fisher
             ensure_mise
             ensure_pi
@@ -2115,14 +1989,6 @@ main() {
     fi
 
     # ═══════════════════════════════════════════════════════════════════════
-    # PHASE 3: WINDOWS-SIDE SETUP — WSL only, root-free
-    # ═══════════════════════════════════════════════════════════════════════
-    if [[ "$platform" == "wsl" ]]; then
-        log "running Windows-side setup (up.sh)"
-        bash "$DOTFILES/os/wsl/up.sh"
-    fi
-
-    # ═══════════════════════════════════════════════════════════════════════
     # PHASE 4: FINAL REPORT
     # ═══════════════════════════════════════════════════════════════════════
     if ! _report_privileged_skips; then
@@ -2132,10 +1998,6 @@ main() {
     log "bootstrap complete"
     log "next steps:"
     log "  1. Start a new shell (or: exec fish) to pick up Fish config"
-    if [[ "$platform" == "wsl" ]]; then
-        log "  2. Check the winget report above — install failures are listed"
-        log "  3. Import GPG/SSH keys if not yet on this machine"
-    fi
     if [[ "$platform" == "linux" ]]; then
         log "  2. Import GPG/SSH keys if not yet on this machine"
     fi

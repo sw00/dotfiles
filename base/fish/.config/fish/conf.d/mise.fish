@@ -13,5 +13,5 @@
 # in config.fish would be one shell too late. Verified by counting PATH entries
 # with and without it (64 -> 16).
 #
-# Harmless on Linux/WSL, where no such drop-in exists.
+# Harmless on Linux, where no such drop-in exists.
 set -gx MISE_FISH_AUTO_ACTIVATE 0

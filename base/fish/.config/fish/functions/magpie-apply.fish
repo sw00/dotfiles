@@ -102,7 +102,7 @@
 # to PATH instead of the real config dir. argv: template, dry (1/0), promote
 # (1/0), overlay path ("" for none). The live
 # file lives in magpie's own data dir, asked of the CLI once via `magpie data`
-# (so a magpie resolving elsewhere — WSL interop — still points at the right
+# (so a magpie resolving elsewhere — a foreign binary on PATH — still points at the right
 # file), and the repo holding secrets/ is derived from the template path.
 function __magpie_apply --argument-names template_path dry_flag promote_flag overlay_path
     set -l py 'import json, os, re, shutil, subprocess, sys, tempfile
@@ -516,8 +516,7 @@ def magpie_dir():
             if d:
                 if not d.startswith("/"):
                     die("`magpie data` reported a non-POSIX path (" + d + ") — the magpie on"
-                        + " PATH is resolving outside this OS (a Windows binary reached"
-                        + " through WSL interop?); put the native magpie first on PATH")
+                        + " PATH is resolving outside this OS; put the native magpie first on PATH")
                 return d
     die("`magpie data` printed no `files:` line"
         + (": " + tail(err) if err.strip() else ""))

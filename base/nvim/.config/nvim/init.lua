@@ -66,7 +66,3 @@ require('lazy').setup({ import = 'plugins' }, {
 -- colours the buffer. Treesitter captures still win where both are active.
 vim.cmd 'syntax on'
 
--- Load WSL clipboard integration on Windows Subsystem for Linux
-if os.getenv 'WSL_DISTRO_NAME' ~= nil then
-    require 'wsl-clipboard'
-end

@@ -61,14 +61,6 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   such a change — after its renames, restore the stowed models.json with
   `git checkout -- base/pi/.pi/agent/models.json` before running check.sh. Decide on the next live magpie edit.
 
-## Open — desktop apps (2026-12-21 audit)
-
-- [ ] **PyCharm asymmetry:** `JetBrains.PyCharm.Community` is in `winget.txt`
-  (platform-wide) while macOS keeps `cask "pycharm"` host-only in
-  `hosts/mbpm3/brew/.Brewfile-host`. Promote to `Brewfile-base` + the PARITY
-  table, or record why Windows installs it for every WSL host. Trigger: the next
-  desktop-app parity edit or installing PyCharm on a new host.
-
 ## Deferred — judgment, not blocked
 
 - [ ] **nono rollout: steps 5–9 (2026-11-21).** Steps 1–4 are staged in this commit
@@ -147,8 +139,8 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
   now), but nothing provisions etckeeper (no `bootstrap.sh`, `Brewfile-base` or
   `os/` entry), so nothing installs it. Remove it and its stow include in `base/git/.gitconfig`; the
   `check.sh` tombstone for the includeIf stays (it guards the Windows config).
-- [ ] **git-crypt URL-hint dedup.** The URL-hint regex is copy-pasted across four
-  alacritty configs (`base`, `os/wsl`, `os/linux`, `hosts/mbpm3`); move it to a shared
+- [ ] **git-crypt URL-hint dedup.** The URL-hint regex is copy-pasted across three
+  alacritty configs (`base`, `os/linux`, `hosts/mbpm3`); move it to a shared
   imported file and add a `check.sh` parity test.
 
 - [ ] **workmux trial — deferred (2026-10-11, revised 2026-11-18).** Worktrees, cleanup
@@ -163,8 +155,8 @@ Landed on `safety/pigg-mvs` (`e2cb4f3`, refactor `1b286c5`); spec is
 
 - `bootstrap.sh` stow conflict-resolution dance is battle-tested; don't
   refactor for style.
-- tmux config, aerospace/komorebi parity, mise tiering, and the check.sh
-  stow-integrity suite are the strong core; keep.
+- tmux config, mise tiering, and the check.sh stow-integrity suite are the
+  strong core; keep.
 - Work credentials and the work laptop's login/session friction: they belong to the
   workbench repo, which already carries `scripts/auth.sh`. This repo keeps no copy.
 

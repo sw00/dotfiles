@@ -33,7 +33,7 @@ denies shell reads; use `magpie providers` for the masked view.
 | this template | providers, exposed models, fallbacks, routing groups; settings (update posture, redaction) and governance keys (accounts discovery, sessions read); the `mcp` block (which agents get the magpie stdio servers) |
 | magpie-apply (this template, via its CLI) | the `magpie-artifacts` and `magpie-browser` entries in `~/.pi/agent/mcp.json` and `~/.claude.json` (host-local, never stowed) |
 | magpie | `~/.config/magpie/*` (its own data dir: providers, keys, live settings, accounts, catalog, usage, profiles), the library, library instructions blocks, skill folders |
-| bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux/WSL) |
+| bootstrap (via magpie's own command) | autostart (the app's plist on macOS, the systemd --user daemon on Linux) |
 | nothing tracks these | skills, accounts and logins, quotas, usage, profiles, window, tray |
 
 magpie is an endpoint, never an owner of pi, Paseo or Claude config: nothing here is
@@ -262,7 +262,7 @@ teach `magpie-apply` that block — a new setting key also needs its type added 
 files.
 
 Bootstrap enforces autostart through magpie's own command, per platform: macOS
-runs `magpie autostart on` (the menu-bar app opens at login); Linux/WSL runs
+runs `magpie autostart on` (the menu-bar app opens at login); Linux runs
 `magpie daemon install` (the headless systemd --user service). The two both
 serve port 3425, so they are never installed on the same host. The app owns its
 plist — bootstrap never stows one (`load_macos_launch_agents` deliberately skips

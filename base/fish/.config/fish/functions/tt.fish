@@ -2,14 +2,14 @@
 #
 # Usage: tt up | down | restart | logs | ps | status | update
 #
-# Requires: docker (colima on macOS, native on Linux/WSL)
+# Requires: docker (colima on macOS, native on Linux)
 # Compose config: ~/.config/tokentelemetry/compose.pi.yml
 # Env file:       ~/.config/tokentelemetry/env.tt
 # Data:           ~/.local/share/tokentelemetry/
 
 function __tt_docker
-    # On macOS, docker needs the colima socket.  Systemd/Linux uses the
-    # default socket; WSL's docker CLI forwards to the Windows side.
+    # On macOS, docker needs the colima socket. Systemd/Linux uses the
+    # default socket.
     set -l docker_args
     if test (uname -s) = Darwin
         set -l sock "$HOME/.colima/default/docker.sock"

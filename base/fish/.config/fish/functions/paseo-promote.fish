@@ -45,7 +45,7 @@ function paseo-promote --description 'Copy a UI-written Paseo desktop-settings.j
         set tracked "$repo/os/linux/paseo-desktop/.config/Paseo/desktop-settings.json"
         set stow_parent "$repo/os/linux"
         set stow_pkg paseo-desktop
-        set worklist os/linux/paseo-desktop os/wsl/windows/paseo os/wsl/paseo hosts/x13yg2/paseo
+        set worklist os/linux/paseo-desktop hosts/x13yg2/paseo hosts/x1eg2/paseo
     else
         echo "paseo-promote: no live desktop-settings.json at $mac_live or $linux_live — stow not applied?" >&2
         return 1

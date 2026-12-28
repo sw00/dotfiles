@@ -1,10 +1,5 @@
-# VSCodium extensions — canonical list, all platforms.
-# macOS: bootstrap.sh ensure_vscodium_extensions() installs via codium CLI.
-# Windows/WSL: up.sh installs via codium.cmd --install-extension.
-
-# WSL remote — runs VSCodium server inside WSL2 so filesystem watching
-# and git both use native Linux APIs instead of Windows stubs.
-jeanp413.open-remote-wsl
+# VSCodium extensions — canonical list, macOS and Linux.
+# bootstrap.sh ensure_vscodium_extensions() installs them via the codium CLI.
 
 # Editor
 vscodevim.vim

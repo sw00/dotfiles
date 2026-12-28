@@ -16,8 +16,7 @@ pi installs itself with its **own managed installer** — deliberately not via
 mise (the dotfiles' normal tool route):
 
 ```bash
-curl -fsSL https://pi.dev/install.sh | sh                  # macOS / Linux / WSL
-powershell -c "irm https://pi.dev/install.ps1 | iex"       # Windows (npm/pnpm only)
+curl -fsSL https://pi.dev/install.sh | sh                  # macOS / Linux
 ```
 
 `ensure_pi()` in `bootstrap.sh` runs this (skipped when a managed install is
@@ -518,8 +517,8 @@ prompt (`ui_prompt_start`). `agent_start` and the tmux config's own focus hooks 
 so the window list reads as an inbox rather than a log. `tmux.conf` renders it as `!`.
 Outside tmux there is no window to mark and the handler does nothing.
 
-The desktop push it used to carry (macOS `osascript`, a zero-dep WinRT toast on WSL,
-`notify-send` otherwise) was retired in 2026-12: worktrunk's `🤖`/`💬` marker in `wt list`
+The desktop push it used to carry (macOS `osascript`, `notify-send` otherwise) was
+retired in 2026-12: worktrunk's `🤖`/`💬` marker in `wt list`
 covers the cross-repo view, and a second mechanism for the same fact was not worth a
 transport, a mute switch and a base64 seam to keep correct.
 

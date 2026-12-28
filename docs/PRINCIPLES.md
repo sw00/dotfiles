@@ -108,7 +108,8 @@ in the same change, and say which in the commit.
 
 14. **Pin the mechanism, not the value.** A check earns its keep when the thing
     it pins breaks *silently*: a guard, a generated file, an allowlist negation, a
-    cross-file interlock (aerospace ↔ whkdrc, neither tool can read the other), a
+    cross-file interlock (alacritty base ↔ platform imports, neither app reads
+    the other), a
     parity table. A check that restates a value — a keybinding, a font, a package
     name the tool already validates — fails when the owner changes their mind, not
     when something is wrong. Audit per pin, never per cluster: if the pinned

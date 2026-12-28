@@ -8,7 +8,7 @@
 # Binds to 127.0.0.1 only — no LAN/tailnet exposure.
 # Agent log dirs are read-only mounts; data dir is a bind-mount on the host.
 #
-# Dependencies: docker (colima on macOS, native on Linux/WSL)
+# Dependencies: docker (colima on macOS, native on Linux)
 
 name: tokentelemetry
 

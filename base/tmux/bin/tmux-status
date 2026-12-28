@@ -1,10 +1,10 @@
 #!/bin/bash
-# Consolidated tmux status script. Dispatches on uname/WSL to report the
+# Consolidated tmux status script. Dispatches on uname to report the
 # machine's IP addresses on a single line.
 #
-# The WiFi half was removed: it shelled out to `system_profiler` on macOS and
-# `netsh.exe` on WSL every 20s (status-interval) to duplicate a signal the
-# desktop already shows, for ~65 lines of platform-branching bash.
+# The WiFi half was removed: it shelled out to `system_profiler` on macOS every
+# 20s (status-interval) to duplicate a signal the desktop already shows, for
+# ~65 lines of platform-branching bash.
 set -euo pipefail
 
 ip_addresses() {
@@ -13,21 +13,14 @@ ip_addresses() {
             ifconfig | awk '/inet.*([0-9]+\.)/{ print "[" $2 "] " }' | tail -1
             ;;
         Linux)
-            if grep -qEi '(microsoft|wsl)' /proc/version 2>/dev/null; then
-                local HOST WSL_VM
-                HOST=$(powershell.exe -Command "(ipconfig.exe) -Match 'IPv4'" | tr -s '\n\r' '\n' | awk '!/172(\.[0-9]+){3}/{ print $NF }')
-                WSL_VM=$(ip a | awk '/inet.*([0-9]+\.)/{ print $2 }' | tail -1)
-                echo "[$HOST] [$WSL_VM]"
-            else
-                # Anchor on the address prefix: `127|172` was a substring match,
-                # so a real host on e.g. 192.168.127.5 was hidden.
-                # `|| true`: with nothing left after the filter grep exits 1; the
-                # `|| true` makes that a blank segment rather than a failed
-                # function (bash clears `set -e` inside `$(...)` without
-                # inherit_errexit, so this is belt-and-braces — do not rely on
-                # the inner failure being swallowed for you).
-                ip address | awk '/inet.*([0-9]+\.)/{ print "[" $2 "] " }' | grep -vE '^\[(127|172)\.' || true
-            fi
+            # Anchor on the address prefix: `127|172` was a substring match,
+            # so a real host on e.g. 192.168.127.5 was hidden.
+            # `|| true`: with nothing left after the filter grep exits 1; the
+            # `|| true` makes that a blank segment rather than a failed
+            # function (bash clears `set -e` inside `$(...)` without
+            # inherit_errexit, so this is belt-and-braces — do not rely on
+            # the inner failure being swallowed for you).
+            ip address | awk '/inet.*([0-9]+\.)/{ print "[" $2 "] " }' | grep -vE '^\[(127|172)\.' || true
             ;;
         *)
             echo "Unknown platform"

@@ -14,7 +14,7 @@ vim/.netrwhist
 # — it is a repo artifact, not config. Patterns are anchored at base/fish/; a
 # negation cannot re-include a file whose PARENT dir is excluded, hence
 # `functions/*` rather than `functions/`.
-# Tracked: config.fish, fish_plugins, conf.d/{ssh-agent,ssh-locale,wsl,mise,pig}.fish,
+# Tracked: config.fish, fish_plugins, conf.d/{ssh-agent,ssh-locale,mise,pig}.fish,
 #          functions/{tt,pi-prune-sessions,pi-settings-apply,magpie-apply,paseo-promote,pi-check,
 #          agents-update, git-prune-merged,skills-add,skills-sync,
 #          __skills_link_claude,__skills_set_pin,__skills_pins}.fish
@@ -36,7 +36,6 @@ base/fish/.config/fish/functions/*
 !base/fish/.config/fish/functions/__skills_pins.fish
 base/fish/.config/fish/completions/*
 base/fish/.config/fish/conf.d/*
-!base/fish/.config/fish/conf.d/wsl.fish
 !base/fish/.config/fish/conf.d/ssh-agent.fish
 !base/fish/.config/fish/conf.d/ssh-locale.fish
 !base/fish/.config/fish/conf.d/mise.fish

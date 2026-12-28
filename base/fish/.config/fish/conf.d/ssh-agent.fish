@@ -1,7 +1,7 @@
 # ssh-agent.fish — One shared agent on a fixed socket for cross-shell reuse.
 #
 # On macOS, launchd provides ssh-agent automatically; skip the rest.
-# On Linux / WSL, start an agent on ~/.ssh/agent.sock (or adopt the
+# On Linux, start an agent on ~/.ssh/agent.sock (or adopt the
 # macOS launchd agent if one is already running there).
 #
 # The fixed socket path means every fish shell (or tmux pane, or alacritty

@@ -22,8 +22,8 @@ brew "pinentry-mac"
 brew "fish"
 
 # ── Core desktop apps — all macs ─────────────────────────────────────────────
-# Cross-platform set: keep in sync with os/wsl/windows/winget.txt — check.sh
-# asserts the cask ↔ winget-ID parity mapping.
+# Cross-platform set: check.sh asserts each cask's Linux install owner in
+# os/linux/flatpak.txt (or an APT/DEB/SKIP exemption).
 cask "alacritty"        # terminal emulator
 cask "bitwarden"        # password/key vault
 cask "brave-browser"    # primary browser
@@ -47,28 +47,26 @@ cask "paseo"            # AI agent daemon + desktop client
 tap "flameshot-org/flameshot"
 cask "flameshot-org-flameshot", trusted: true  # cross-platform screenshots
 cask "telegram"         # messaging
-cask "vscodium"         # editor — canonical extensions list: os/wsl/windows/vscodium/extensions.txt
+cask "vscodium"         # editor — canonical extensions list: base/vscodium/extensions.txt
 # ZapFast (WhatsApp client) ships from its author's tap, not homebrew/cask.
-# No winget twin: microsoft/winget-pkgs has no ZapFast manifest
-# (manifests/c/crmne holds TonePush only). The Windows side is seeded by the
-# pinned-MSI block in os/wsl/up.sh, not by winget.txt.
+# Linux installs it from the signed plenty apt repo (bootstrap adds it).
 tap "crmne/tap"
 cask "zapfast"
-cask "firefox@developer-edition"  # secondary browser (parity with winget)
-# No winget twin — one-off mac utility, kept out of the parity table.
+cask "firefox@developer-edition"  # secondary browser (SKIP on Linux: Mint apt Firefox)
+# No Linux twin — one-off mac utility, kept out of the parity table.
 cask "appcleaner"           # app uninstaller for stray-app cleanup
 
 # ── Tiling window manager ─────────────────────────────────────────────────────
-# AeroSpace is the primary WM on all macs (matches komorebi on Windows) and
-# starts via its own launch-on-login setting. Host-specific aerospace.toml
-# lives in hosts/<host>/aerospace.
+# AeroSpace is the primary WM on all macs and starts via its own
+# launch-on-login setting. Host-specific aerospace.toml lives in
+# hosts/<host>/aerospace.
 tap "nikitabobko/tap"
 cask "aerospace"
 
 # ── CLI tools not in mise/aqua ────────────────────────────────────────────────
 # No mise registry entry and no prebuilt binaries for the ubi backend — must
 # come from the OS package manager on every platform (brew on macOS,
-# ensure_system_tools on Linux/WSL). lf moved to mise (ubi:gokcehan/lf).
+# ensure_system_tools on Linux). lf moved to mise (ubi:gokcehan/lf).
 brew "tig"              # text-mode git log/diff browser
 brew "make"             # GNU Make as `gmake`. macOS ships 3.81 at /usr/bin/make;
                         # gmake is the only route to a modern GNU make.
@@ -81,12 +79,12 @@ brew "make"             # GNU Make as `gmake`. macOS ships 3.81 at /usr/bin/make
                         # Declared for the `gmake` binary, not `make` — the brew
                         # formula is keg-only for `make`, so nothing is shadowed.
 brew "graphviz"         # graph visualization library
-brew "btop"             # system monitor — aqua/github releases ship linux builds only; macOS has no prebuilt binary, so brew (Linux/WSL uses mise aqua)
+brew "btop"             # system monitor — aqua/github releases ship linux builds only; macOS has no prebuilt binary, so brew (Linux uses mise aqua)
 brew "navi"             # cheatsheet browser — same shape as btop: aqua publishes
                         # linux + windows/amd64 only, so `mise install navi` fails
                         # on Apple Silicon. See [tools.navi] os restriction.
-brew "ffmpeg"           # audio/video processing (native lib; also in ensure_system_tools on Linux/WSL)
-brew "wireguard-tools"  # VPN (also in ensure_system_tools on Linux/WSL)
+brew "ffmpeg"           # audio/video processing (native lib; also in ensure_system_tools on Linux)
+brew "wireguard-tools"  # VPN (also in ensure_system_tools on Linux)
 brew "pstree"           # process tree viewer (also in ensure_system_tools)
 brew "mosh"             # mobile shell — roaming/offline SSH (also in ensure_system_tools)
 

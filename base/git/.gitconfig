@@ -52,6 +52,3 @@
 [gpg]
 	program=gpg
 
-# Included only when stowed by os/wsl; git silently ignores missing paths.
-[include]
-	path = ~/.gitconfig-wsl

@@ -1,27 +1,22 @@
 # base.toml — shared Alacritty configuration, imported by every platform and
 # host config.
 #
-# Covers everything that is the same across macOS, Linux, and Windows/WSL:
-# font family, colors, window chrome, cursor, scrollback, hints, and bindings.
+# Covers everything that is the same across macOS and Linux: font family,
+# colors, window chrome, cursor, scrollback, hints, and bindings.
 #
 # THE CHAIN is base → platform → host, and each layer owns what its OS forces:
-#   os/linux, os/wsl   terminal.shell, the hint opener, plus the defaults those
-#                      platforms share (font.size, window.decorations)
+#   os/linux           terminal.shell, the hint opener, plus the defaults Linux
+#                      carries (font.size, window.decorations)
 #   hosts/<host>       genuine per-machine facts: font.size for the display,
 #                      window.option_as_alt
 # macOS has NO platform layer (there is one macOS host), so hosts/mbpm3 carries
 # the platform facts — terminal.shell, decorations — beside its own. A second
 # macOS host should get os/macos/alacritty FIRST, so the shell chain is written
 # once instead of copied per machine.
-#
-# IMPORT SPELLING differs by layer on purpose, and "normalising" it breaks the
-# Windows copy: `~/.config/alacritty/base.toml` where stow lays both files down
-# in that directory, and a bare `base.toml` under WSL, where os/wsl/up.sh copies
-# the pair into %APPDATA%\Alacritty\ and only the relative form resolves.
 
 # ── Font ─────────────────────────────────────────────────────────────────────
 [font]
-# CaskaydiaCove Nerd Font Mono installed by bootstrap.sh / up.sh on all platforms.
+# CaskaydiaCove Nerd Font Mono installed by bootstrap.sh on all platforms.
 normal      = { family = "CaskaydiaCove Nerd Font Mono", style = "Regular"     }
 bold        = { family = "CaskaydiaCove Nerd Font Mono", style = "Bold"        }
 italic      = { family = "CaskaydiaCove Nerd Font Mono", style = "Italic"      }
@@ -102,6 +97,5 @@ action = "ToggleSimpleFullscreen"
 # ── URL hints ────────────────────────────────────────────────────────────────
 # Defined per-platform/host because the open command differs:
 #   macOS:        open
-#   Linux/WSL:    xdg-open
-#   Windows:      cmd.exe /c start
+#   Linux:        xdg-open
 # Each platform config adds its own [[hints.enabled]] block.
