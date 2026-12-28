@@ -1,0 +1,4 @@
+#!/bin/sh
+# COSMIC's session PATH includes ~/.local/bin but not the mise shims directory;
+# exec the shim so alacritty's tmux shell starts from launchers too.
+exec "$HOME/.local/share/mise/shims/tmux" "$@"

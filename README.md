@@ -11,7 +11,7 @@ Configs are applied in three layers, from most general to most specific:
 ```
 base/           → applied on every platform
 os/
-  linux/        → native Linux desktop (alacritty, gnupg, paseo, paseo-desktop, tailscale)
+  linux/        → Linux desktop (alacritty, environment, gnupg, paseo, paseo-desktop, tailscale)
   macos/        → macOS (bash, brew, gnupg)
 hosts/
   mbpm3/        → MacBook Pro M3 (alacritty, Brewfile-host, key remap agents)

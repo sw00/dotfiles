@@ -353,8 +353,29 @@ section "Stow integrity — Linux stack  [GREEN]"
 
 stow_begin
 stow_layer "$DOTFILES/base" git nvim ssh fish tmux alacritty mise pi sesh worktrunk
-check_stow "os/linux: alacritty paseo tailscale paseo-desktop" \
-    "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop
+check_stow "os/linux: alacritty paseo tailscale paseo-desktop environment" \
+    "$DOTFILES/os/linux" alacritty paseo tailscale paseo-desktop environment
+
+# Graphical sessions and non-fish shells need mise shims on PATH; alacritty's
+# configured terminal.shell is bare tmux, which only exists as a mise shim.
+_ENV_D="$DOTFILES/os/linux/environment/.config/environment.d/10-mise-path.conf"
+check "os/linux: environment.d mise PATH config exists" test -f "$_ENV_D"
+check "os/linux: environment.d puts mise shims first on PATH" \
+    grep -qF 'PATH=${HOME}/.local/share/mise/shims:' "$_ENV_D"
+_TMUX_WRAP="$DOTFILES/os/linux/environment/.local/bin/tmux"
+check "os/linux: tmux wrapper exists" test -f "$_TMUX_WRAP"
+check "os/linux: tmux wrapper is executable" test -x "$_TMUX_WRAP"
+check "os/linux: tmux wrapper execs the mise shim" \
+    grep -qF 'exec "$HOME/.local/share/mise/shims/tmux" "$@"' "$_TMUX_WRAP"
+
+check_has "bootstrap: apply_cosmic_default_terminal defined" \
+    '^apply_cosmic_default_terminal\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: apply_cosmic_default_terminal sets xdg terminal to Alacritty" \
+    'xdg-mime default "\$desktop" x-scheme-handler/terminal' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: apply_cosmic_default_terminal rewrites COSMIC Terminal action" \
+    'Terminal: "alacritty"' "$DOTFILES/bootstrap.sh"
+check "bootstrap: main calls apply_cosmic_default_terminal" \
+    bash -c 'grep -qE "^ *apply_cosmic_default_terminal$" "$1"' _ "$DOTFILES/bootstrap.sh"
 check_stow "hosts/x13yg2: paseo greentile tablet" \
     "$DOTFILES/hosts/x13yg2" paseo greentile tablet
 check_stow "hosts/x1eg2: paseo" "$DOTFILES/hosts/x1eg2" paseo

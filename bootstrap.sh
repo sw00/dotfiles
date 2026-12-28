@@ -808,6 +808,41 @@ apply_tablet_settings() {
     return 0
 }
 
+apply_cosmic_default_terminal() {
+    # COSMIC's Super+t runs the Terminal entry in system_actions (packaged
+    # default: cosmic-term) and xdg MIME handlers also name a terminal. Alacritty
+    # is the repo's configured terminal, so converge both on it when present.
+    [[ "$(detect_platform)" == "linux" ]] || return 0
+    local desktop="Alacritty.desktop"
+    [[ -f "/usr/share/applications/$desktop" ]] || return 0
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default "$desktop" x-scheme-handler/terminal 2>/dev/null || true
+        xdg-mime default "$desktop" application/x-terminal-emulator 2>/dev/null || true
+    fi
+    local src="/usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1/system_actions"
+    local dst_dir="$HOME/.config/cosmic/com.system76.CosmicSettings.Shortcuts/v1"
+    local dst="$dst_dir/system_actions"
+    [[ -f "$src" ]] || return 0
+    mkdir -p "$dst_dir" || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 - "$src" "$dst" <<'PY' || warn "cosmic default terminal: could not update system_actions"
+import os, re, sys
+src, dst = sys.argv[1:3]
+base = open(dst).read() if os.path.exists(dst) else open(src).read()
+new, n = re.subn(r'(?m)^(\s*)Terminal:\s*"[^"]*",', r'\1Terminal: "alacritty",', base, count=1)
+if n == 0:
+    i = new.rfind("}")
+    if i < 0:
+        sys.exit(1)
+    new = new[:i] + '    Terminal: "alacritty",\n' + new[i:]
+if new != base:
+    tmp = dst + ".tmp"
+    open(tmp, "w").write(new)
+    os.replace(tmp, dst)
+PY
+    return 0
+}
+
 apply_flameshot_bindings() {
     # 2026-01 Cinnamon screenshot → Flameshot hook (runs on any Cinnamon host
     # with flameshot). csd-media-keys hard-codes spawning cinnamon-screenshot
@@ -1981,6 +2016,7 @@ main() {
     apply_greentile_bindings
     apply_tablet_settings
     apply_flameshot_bindings
+    apply_cosmic_default_terminal
     ensure_flameshot_autostart
     ensure_paseo_daemon
 
