@@ -507,6 +507,151 @@ check_has "bootstrap: defines apply_tablet_settings" '^apply_tablet_settings\(\)
 check_has "bootstrap: calls apply_tablet_settings" '^[[:space:]]+apply_tablet_settings$' "$DOTFILES/bootstrap.sh"
 check_has "bootstrap: tablet hook enables Cinnamon auto-rotation" 'orientation-lock false' "$DOTFILES/bootstrap.sh"
 
+# ── Cinnamon screenshot → Flameshot (x13yg2) ───
+check_has "bootstrap: defines apply_flameshot_bindings" \
+    '^apply_flameshot_bindings\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: calls apply_flameshot_bindings" \
+    '^[[:space:]]+apply_flameshot_bindings$' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: defines ensure_flameshot_autostart" \
+    '^ensure_flameshot_autostart\(\)' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: calls ensure_flameshot_autostart" \
+    '^[[:space:]]+ensure_flameshot_autostart$' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: flameshot hook clears the six Cinnamon screenshot media keys" \
+    'window-screenshot-clip' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: flameshot gui clipboard mode pins --accept-on-select" \
+    'flameshot gui -c --accept-on-select' "$DOTFILES/bootstrap.sh"
+check_has "bootstrap: flameshot autostart converges via flameshot's own command" \
+    'flameshot config --autostart true' "$DOTFILES/bootstrap.sh"
+check "flameshot: bindings converge, preserve unrelated customs and stay idempotent" bash -c '
+    d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT
+    mkdir -p "$d/bin" "$d/state"
+    printf "#!/bin/sh\nexit 0\n" > "$d/bin/flameshot"; chmod +x "$d/bin/flameshot"
+    cat > "$d/bin/gsettings" <<"STUB"
+#!/bin/bash
+set -e
+if [ "$1" = list-schemas ]; then
+    printf "%s\n" org.cinnamon.desktop.keybindings org.cinnamon.desktop.keybindings.media-keys org.cinnamon.desktop.keybindings.custom-keybinding
+    exit 0
+fi
+action=$1; target=$2; key=$3; value=${4-}
+case "$target" in
+    *:*) schema=${target%%:*}; path=${target#*:} ;;
+    *) schema=$target; path= ;;
+esac
+f="$STATE/$(printf "%s|%s|%s" "$schema" "$path" "$key" | tr "/:|" "___")"
+case "$action" in
+    get)
+        if [ -f "$f" ]; then cat "$f"; else
+            case "$key" in
+                custom-list) printf "@as []" ;;
+                binding) printf "[]" ;;
+                *) printf "\047\047" ;;
+            esac
+        fi
+        ;;
+    set)
+        printf "%s|%s|%s\n" "$schema" "$path" "$key" >> "$STATE/writes"
+        printf "%s" "$value" > "$f"
+        ;;
+esac
+STUB
+    chmod +x "$d/bin/gsettings"
+    sf() { printf "%s/state/%s" "$d" "$(printf "%s|%s|%s" "$1" "$2" "$3" | tr "/:|" "___")"; }
+    q=$(printf "\047")
+    ck=org.cinnamon.desktop.keybindings.custom-keybinding
+    mk=org.cinnamon.desktop.keybindings.media-keys
+    printf "[${q}custom0${q}]" > "$(sf org.cinnamon.desktop.keybindings "" custom-list)"
+    p0=/org/cinnamon/desktop/keybindings/custom-keybindings/custom0/
+    printf "${q}User thing${q}" > "$(sf "$ck" "$p0" name)"
+    printf "[${q}<Super>t${q}]" > "$(sf "$ck" "$p0" binding)"
+    printf "${q}true${q}" > "$(sf "$ck" "$p0" command)"
+    warn() { printf "WARN: %s\n" "$*" >&2; }
+    eval "$(sed -n "/^apply_flameshot_bindings()/,/^}/p" "$1")"
+    STATE="$d/state" PATH="$d/bin:$PATH" apply_flameshot_bindings
+    first=$(cat "$(sf org.cinnamon.desktop.keybindings "" custom-list)")
+    STATE="$d/state" PATH="$d/bin:$PATH" apply_flameshot_bindings
+    second=$(cat "$(sf org.cinnamon.desktop.keybindings "" custom-list)")
+    want="[\"custom0\", \"custom1\", \"custom2\", \"custom3\", \"custom4\", \"custom5\", \"custom6\"]"
+    [ "$first" = "$want" ] || { echo "first list: $first"; exit 1; }
+    [ "$second" = "$want" ] || { echo "second list: $second"; exit 1; }
+    [ "$(cat "$(sf "$ck" "$p0" name)")" = "${q}User thing${q}" ] || exit 1
+    [ "$(cat "$(sf "$ck" "$p0" binding)")" = "[${q}<Super>t${q}]" ] || exit 1
+    [ "$(cat "$(sf "$ck" "$p0" command)")" = "${q}true${q}" ] || exit 1
+    i=1
+    for spec in "Print|flameshot full|flameshot full screen" \
+        "<Shift>Print|flameshot gui|flameshot gui" \
+        "<Control>Print|flameshot full -c|flameshot full to clipboard" \
+        "<Control><Shift>Print|flameshot gui -c --accept-on-select|flameshot gui to clipboard" \
+        "<Alt>Print|flameshot gui|flameshot window (gui fallback)" \
+        "<Control><Alt>Print|flameshot gui -c --accept-on-select|flameshot window to clipboard (gui fallback)"; do
+        IFS="|" read -r bind cmd name <<< "$spec"
+        p="/org/cinnamon/desktop/keybindings/custom-keybindings/custom$i/"
+        [ "$(cat "$(sf "$ck" "$p" name)")" = "${q}${name}${q}" ] || exit 1
+        [ "$(cat "$(sf "$ck" "$p" binding)")" = "[${q}${bind}${q}]" ] || exit 1
+        [ "$(cat "$(sf "$ck" "$p" command)")" = "${q}${cmd}${q}" ] || exit 1
+        i=$((i + 1))
+    done
+    for key in screenshot screenshot-clip area-screenshot area-screenshot-clip window-screenshot window-screenshot-clip; do
+        [ "$(cat "$(sf "$mk" "" "$key")")" = "[]" ] || exit 1
+    done
+    # Drift repair: the list is unchanged but a binding changed, so Cinnamon
+    # only hears about it if custom-list is toggled through empty.
+    : > "$d/state/writes"
+    p1=/org/cinnamon/desktop/keybindings/custom-keybindings/custom1/
+    printf "[]" > "$(sf "$ck" "$p1" binding)"
+    STATE="$d/state" PATH="$d/bin:$PATH" apply_flameshot_bindings
+    [ "$(cat "$(sf "$ck" "$p1" binding)")" = "[${q}Print${q}]" ] || exit 1
+    [ "$(cat "$(sf org.cinnamon.desktop.keybindings "" custom-list)")" = "$want" ] || exit 1
+    [ "$(grep -c "|custom-list$" "$d/state/writes")" -eq 2 ] || exit 1
+' _ "$DOTFILES/bootstrap.sh"
+if [[ -z "${CI:-}" ]] && command -v gsettings >/dev/null 2>&1 \
+    && command -v flameshot >/dev/null 2>&1 \
+    && gsettings list-schemas 2>/dev/null | grep -qx 'org.cinnamon.desktop.keybindings'; then
+    check "flameshot live: screenshot media keys cleared and Print combos map to flameshot" \
+        python3 -c '
+import ast, subprocess, sys
+mk = "org.cinnamon.desktop.keybindings.media-keys"
+kb = "org.cinnamon.desktop.keybindings"
+ck = "org.cinnamon.desktop.keybindings.custom-keybinding"
+path = "/org/cinnamon/desktop/keybindings/custom-keybindings/%s/"
+def get(*args):
+    return subprocess.run(["gsettings", "get", *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+def arr(v):  # gsettings prints empty arrays as "@as []", not valid Python
+    return ast.literal_eval(v[4:] if v.startswith("@as ") else v)
+for k in ["screenshot", "screenshot-clip", "area-screenshot", "area-screenshot-clip",
+          "window-screenshot", "window-screenshot-clip"]:
+    if arr(get(mk, k)) != []:
+        sys.exit("media key %s not cleared: %s" % (k, get(mk, k)))
+want = {
+    "flameshot full screen": (["Print"], "flameshot full"),
+    "flameshot gui": (["<Shift>Print"], "flameshot gui"),
+    "flameshot full to clipboard": (["<Control>Print"], "flameshot full -c"),
+    "flameshot gui to clipboard": (["<Control><Shift>Print"], "flameshot gui -c --accept-on-select"),
+    "flameshot window (gui fallback)": (["<Alt>Print"], "flameshot gui"),
+    "flameshot window to clipboard (gui fallback)": (["<Control><Alt>Print"], "flameshot gui -c --accept-on-select"),
+}
+got = {}
+for i in arr(get(kb, "custom-list")):
+    p = ck + ":" + (path % i)
+    got[ast.literal_eval(get(p, "name"))] = (
+        ast.literal_eval(get(p, "binding")), ast.literal_eval(get(p, "command")))
+for name, expect in want.items():
+    if got.get(name) != expect:
+        sys.exit("%s: %r != %r" % (name, got.get(name), expect))
+'
+else
+    _skip "flameshot live: Cinnamon screenshot keybindings applied" \
+        "no Cinnamon session with flameshot"
+fi
+
+if [[ -z "${CI:-}" ]] && [[ "$(uname -s)" == "Linux" ]] && command -v flameshot >/dev/null 2>&1; then
+    check "flameshot live: autostart entry written by flameshot itself" \
+        test -f "$HOME/.config/autostart/Flameshot.desktop"
+else
+    _skip "flameshot live: autostart entry present" "no Linux flameshot install"
+fi
+
 _TAILSCALE_SYSTRAY="$DOTFILES/os/linux/tailscale/.config/autostart/tailscale-systray.desktop"
 check "os/linux: tailscale systray autostart entry exists" \
     test -f "$_TAILSCALE_SYSTRAY"

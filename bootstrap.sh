@@ -862,6 +862,161 @@ apply_tablet_settings() {
     return 0
 }
 
+apply_flameshot_bindings() {
+    # 2026-01 Cinnamon screenshot → Flameshot hook (runs on any Cinnamon host
+    # with flameshot). csd-media-keys hard-codes spawning cinnamon-screenshot
+    # for the six screenshot media keys, so clear those and carry the Print
+    # combos as custom keybindings instead. Print keeps the whole-screen
+    # default, now via `flameshot full`. Skipped wherever the Cinnamon
+    # keybinding schema is absent (GNOME, WSL, macOS, CI); warns when flameshot
+    # is missing (bindings would point at nothing).
+    if ! command -v gsettings >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! grep -qx 'org.cinnamon.desktop.keybindings' < <(gsettings list-schemas 2>/dev/null); then
+        return 0
+    fi
+    if ! command -v flameshot >/dev/null 2>&1; then
+        warn "flameshot: not on PATH — skipping screenshot keybindings"
+        return 0
+    fi
+    local kb=org.cinnamon.desktop.keybindings
+    local mk=org.cinnamon.desktop.keybindings.media-keys
+    local cks=org.cinnamon.desktop.keybindings.custom-keybinding
+    local cpath=/org/cinnamon/desktop/keybindings/custom-keybindings
+    local key cur id n entry val i dirty=0 new_ids=0
+
+    # 1. Read existing custom-list ids first, preserving unrelated entries.
+    #    A failed read must not look like an empty list (that would drop other
+    #    shortcuts on the final write). Python parses GVariant string arrays
+    #    exactly; the writer below re-encodes them as valid GVariant.
+    if ! cur=$(gsettings get "$kb" custom-list 2>/dev/null); then
+        warn "flameshot: could not read Cinnamon custom-list — skipping keybindings"
+        return 0
+    fi
+    local ids
+    if ! ids=$(python3 -c '
+import ast, sys
+s = sys.argv[1].strip()
+if s.startswith("@as "):
+    s = s[4:]
+try:
+    v = ast.literal_eval(s)
+except Exception:
+    sys.exit(1)
+if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+    sys.exit(1)
+sys.stdout.write("\n".join(v))
+' "$cur"); then
+        warn "flameshot: could not parse Cinnamon custom-list — skipping keybindings"
+        return 0
+    fi
+
+    # 2. Stop csd-media-keys from spawning cinnamon-screenshot behind our backs
+    for key in screenshot screenshot-clip area-screenshot area-screenshot-clip \
+        window-screenshot window-screenshot-clip; do
+        gsettings set "$mk" "$key" "[]" || warn "flameshot: gsettings set $key failed"
+    done
+
+    # 3. Converge the six entries: reuse the id whose name matches, else
+    #    allocate the lowest free customN (the GUI's add path assumes that
+    #    shape). Print keeps the whole-screen default; Alt falls back to gui
+    #    because flameshot has no active-window mode.
+    local -a names bindings cmds
+    names=(
+        'flameshot full screen'
+        'flameshot gui'
+        'flameshot full to clipboard'
+        'flameshot gui to clipboard'
+        'flameshot window (gui fallback)'
+        'flameshot window to clipboard (gui fallback)'
+    )
+    bindings=(
+        "['Print']"
+        "['<Shift>Print']"
+        "['<Control>Print']"
+        "['<Control><Shift>Print']"
+        "['<Alt>Print']"
+        "['<Control><Alt>Print']"
+    )
+    cmds=(
+        'flameshot full'
+        'flameshot gui'
+        'flameshot full -c'
+        'flameshot gui -c --accept-on-select'
+        'flameshot gui'
+        'flameshot gui -c --accept-on-select'
+    )
+    for i in "${!names[@]}"; do
+        id=""
+        while read -r entry; do
+            [[ -z "$entry" ]] && continue
+            if [[ "$(gsettings get "$cks:$cpath/$entry/" name 2>/dev/null | tr -d "'")" == "${names[$i]}" ]]; then
+                id="$entry"
+                break
+            fi
+        done <<<"$ids"
+        if [[ -z "$id" ]]; then
+            n=0
+            while grep -qx "custom$n" <<<"$ids"; do
+                n=$((n + 1))
+            done
+            id="custom$n"
+            if [[ -n "$ids" ]]; then ids+=$'\n'"$id"; else ids="$id"; fi
+            new_ids=1
+        fi
+        if [[ "$(gsettings get "$cks:$cpath/$id/" name 2>/dev/null || true)" != "'${names[$i]}'" \
+            || "$(gsettings get "$cks:$cpath/$id/" binding 2>/dev/null || true)" != "${bindings[$i]}" \
+            || "$(gsettings get "$cks:$cpath/$id/" command 2>/dev/null || true)" != "'${cmds[$i]}'" ]]; then
+            dirty=1
+        fi
+        gsettings set "$cks:$cpath/$id/" name "'${names[$i]}'" \
+            || warn "flameshot: gsettings set name failed for $id"
+        gsettings set "$cks:$cpath/$id/" binding "${bindings[$i]}" \
+            || warn "flameshot: gsettings set binding failed for $id"
+        gsettings set "$cks:$cpath/$id/" command "'${cmds[$i]}'" \
+            || warn "flameshot: gsettings set command failed for $id"
+    done
+
+    # 4. All converged: no list write, so an unchanged session is a no-op.
+    [[ $dirty -eq 0 && $new_ids -eq 0 ]] && return 0
+
+    # 5. Write the merged list LAST: keybindings.js reloads custom shortcuts on
+    #    changed::custom-list only, so every named entry must already have its
+    #    keys. If the id list itself did not change, Cinnamon never sees a
+    #    signal on a plain rewrite — toggle through empty to force the reload.
+    if [[ $new_ids -eq 1 ]]; then
+        if ! val=$(printf '%s' "$ids" | python3 -c '
+import json, sys
+ids = [x for x in sys.stdin.read().splitlines() if x]
+sys.stdout.write("[" + ", ".join(json.dumps(x) for x in ids) + "]")
+'); then
+            warn "flameshot: could not encode Cinnamon custom-list — skipping write"
+            return 0
+        fi
+        gsettings set "$kb" custom-list "$val" || warn "flameshot: gsettings set custom-list failed"
+    else
+        gsettings set "$kb" custom-list "[]" || warn "flameshot: gsettings clear custom-list failed"
+        gsettings set "$kb" custom-list "$cur" || warn "flameshot: gsettings rewrite custom-list failed"
+    fi
+    return 0
+}
+
+ensure_flameshot_autostart() {
+    # 2026-01 flameshot tray autostart (companion to apply_flameshot_bindings).
+    # flameshot owns ~/.config/autostart/Flameshot.desktop and startupLaunch in
+    # ~/.config/flameshot/flameshot.ini — converge through its own command
+    # (works with no DISPLAY), never a stowed file (app-written files are
+    # foreign). Linux only: macOS has flameshot too but its login-item story is
+    # unverified and out of scope.
+    [[ "$(detect_platform)" == "linux" ]] || return 0
+    command -v flameshot >/dev/null 2>&1 || return 0
+    log "flameshot: enabling autostart"
+    flameshot config --autostart true \
+        || warn "flameshot: 'config --autostart true' failed — run it by hand"
+    return 0
+}
+
 ensure_magpie_autostart() {
     # 2026-12 magpie autostart hook (companion to apply_magpie).
     # magpie owns its service: bootstrap injects only the intent through
@@ -1919,6 +2074,8 @@ main() {
     ensure_magpie_autostart
     apply_greentile_bindings
     apply_tablet_settings
+    apply_flameshot_bindings
+    ensure_flameshot_autostart
     ensure_paseo_daemon
 
     if [[ "$platform" == "linux" ]]; then
