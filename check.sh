@@ -815,10 +815,8 @@ check_has \
     "tmux: clipboard has platform guard (if-shell Darwin)" \
     'if-shell.*Darwin' \
     "$TMUX_CFG"
-check_has "tmux: clipboard prefers wl-copy when Wayland is active" \
-    'if-shell.*WAYLAND_DISPLAY' "$TMUX_CFG"
-check_has "tmux: Wayland branch pipes to wl-copy" \
-    '"wl-copy"' "$TMUX_CFG"
+check_has "tmux: clipboard tests Wayland per copy (sh -c, literal \$WAYLAND_DISPLAY)" \
+    'sh -c "if \[ -n \\"\$WAYLAND_DISPLAY\\" \].*exec wl-copy' "$TMUX_CFG"
 
 # Tombstone: extended-keys-format only exists in tmux >= 3.5 (WSL's apt tmux
 # 3.4 predates it). It was removed in 5f629b2 ("fix(tmux): invalid option") and
@@ -5038,17 +5036,16 @@ check_has "bootstrap: flatpak apps install by ID from flathub" \
 _FLATPAK_FN=$(mktemp)
 awk '/^ensure_flatpak_apps\(\)/,/^}$/' "$DOTFILES/bootstrap.sh" > "$_FLATPAK_FN"
 _FLATPAK_HOME=$(mktemp -d)
-check_full "bootstrap: ensure_flatpak_apps installs only missing IDs from the list" bash -c '
+check_full "bootstrap: ensure_flatpak_apps installs missing IDs and manages the flathub remote" bash -c '
     fn="$1"; DOTFILES="$2"; HOME="$3"
     log() { :; }; warn() { :; }
     platform=linux
-    _calls=""
-    _remote_add=""
+    _calls=""; _remote_add=""; _remote_out="flathub"
     flatpak() {
         case "$1 $2" in
             "list --app") printf "com.brave.Browser\n" ;;
             "install -y") _calls+="$4 " ;;
-            remotes*) printf "flathub\n" ;;
+            remotes*) printf "%s" "$_remote_out" ;;
             remote-add*) _remote_add+="$* " ;;
         esac
     }
@@ -5059,21 +5056,7 @@ check_full "bootstrap: ensure_flatpak_apps installs only missing IDs from the li
         *) echo "installed wrong set: [$_calls]"; exit 1 ;;
     esac
     if [ -n "$_remote_add" ]; then echo "added remote although flathub was present: [$_remote_add]"; exit 1; fi
-' _ "$_FLATPAK_FN" "$DOTFILES" "$_FLATPAK_HOME"
-check_full "bootstrap: ensure_flatpak_apps adds the flathub remote when absent" bash -c '
-    fn="$1"; DOTFILES="$2"; HOME="$3"
-    log() { :; }; warn() { :; }
-    platform=linux
-    _remote_add=""
-    flatpak() {
-        case "$1 $2" in
-            "list --app") printf "com.brave.Browser\ncom.vscodium.codium\n" ;;
-            "install -y") : ;;
-            remotes*) : ;;
-            remote-add*) _remote_add+="$* " ;;
-        esac
-    }
-    . "$fn"
+    _calls=""; _remote_add=""; _remote_out=""
     ensure_flatpak_apps
     case "$_remote_add" in
         "remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo ") ;;
@@ -5717,57 +5700,38 @@ check "paseo (WSL): only config.json is tracked from os/wsl/paseo" \
     bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard os/wsl/paseo | sort)" = "os/wsl/paseo/.paseo/config.json"' \
     _ "$DOTFILES"
 
-# Native Linux daemon config lives in the host layer (per-machine MagicDNS
-# name); the shared os/linux/paseo package owns the systemd unit. x13yg2
-# keeps loopback first so local clients survive tailscaled being down, and adds
-# the MagicDNS name as a second listener. UI-installed plugins live in this
-# config like mbpm3's (WSL keeps its config plugin-free).
-_PASEO_X13_CFG="$DOTFILES/hosts/x13yg2/paseo/.paseo/config.json"
-check "paseo (x13yg2): daemon config ships in hosts/x13yg2/paseo" \
-    test -f "$_PASEO_X13_CFG"
-_check_paseo_common "paseo (x13yg2):" "$_PASEO_X13_CFG" "/home/sett/bin/paseo-agent-env"
-check "paseo (x13yg2): listens on loopback plus the MagicDNS tailnet name" \
-    python3 -c '
+# Native Linux daemon configs live in the host layer (per-machine MagicDNS
+# name); the shared os/linux/paseo package owns the systemd unit. Both hosts
+# keep loopback first so local clients survive tailscaled being down, and add
+# the MagicDNS name as a second listener. UI-installed plugins live in the
+# config where installed (x1eg2 starts without x13yg2's per-host plugin paths;
+# WSL keeps its config plugin-free).
+for _paseo_host in x13yg2 x1eg2; do
+    _PASEO_CFG="$DOTFILES/hosts/$_paseo_host/paseo/.paseo/config.json"
+    check "paseo ($_paseo_host): daemon config ships in hosts/$_paseo_host/paseo" \
+        test -f "$_PASEO_CFG"
+    _check_paseo_common "paseo ($_paseo_host):" "$_PASEO_CFG" "/home/sett/bin/paseo-agent-env"
+    check "paseo ($_paseo_host): listens on loopback plus the MagicDNS tailnet name" \
+        python3 -c '
 import json, sys
+host = sys.argv[2]
 d = json.load(open(sys.argv[1])).get("daemon") or {}
-if d.get("listen") != "127.0.0.1:6768,x13yg2.tailc118c.ts.net:6768":
-    sys.exit("x13yg2 daemon.listen must be loopback + MagicDNS name, got %r" % (d.get("listen"),))
-' "$_PASEO_X13_CFG"
-check "paseo (x13yg2): relay is disabled" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1])).get("daemon") or {}
-if (d.get("relay") or {}).get("enabled") is not False:
-    sys.exit("x13yg2 daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_X13_CFG"
-check "paseo (x13yg2): only config.json is tracked from hosts/x13yg2/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x13yg2/paseo | sort)" = "hosts/x13yg2/paseo/.paseo/config.json"' \
-    _ "$DOTFILES"
-
-# x1eg2 is the second native Linux host (Pop!_OS 26.04 since Windows was wiped):
-# same host-layer shape, its own MagicDNS name, and no plugins block until the
-# UI installs one (plugin checkout paths are per-host UUIDs).
-_PASEO_X1E_CFG="$DOTFILES/hosts/x1eg2/paseo/.paseo/config.json"
-check "paseo (x1eg2): daemon config ships in hosts/x1eg2/paseo" \
-    test -f "$_PASEO_X1E_CFG"
-_check_paseo_common "paseo (x1eg2):" "$_PASEO_X1E_CFG" "/home/sett/bin/paseo-agent-env"
-check "paseo (x1eg2): listens on loopback plus the MagicDNS tailnet name" \
-    python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1])).get("daemon") or {}
-if d.get("listen") != "127.0.0.1:6768,x1eg2.tailc118c.ts.net:6768":
-    sys.exit("x1eg2 daemon.listen must be loopback + MagicDNS name, got %r" % (d.get("listen"),))
-' "$_PASEO_X1E_CFG"
-check "paseo (x1eg2): relay is disabled" \
-    python3 -c '
+want = "127.0.0.1:6768,%s.tailc118c.ts.net:6768" % host
+if d.get("listen") != want:
+    sys.exit(host + " daemon.listen must be loopback + MagicDNS name, got %r" % (d.get("listen"),))
+' "$_PASEO_CFG" "$_paseo_host"
+    check "paseo ($_paseo_host): relay is disabled" \
+        python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1])).get("daemon") or {}
 if (d.get("relay") or {}).get("enabled") is not False:
-    sys.exit("x1eg2 daemon.relay.enabled must be false: %r" % (d.get("relay"),))
-' "$_PASEO_X1E_CFG"
-check "paseo (x1eg2): only config.json is tracked from hosts/x1eg2/paseo" \
-    bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard hosts/x1eg2/paseo | sort)" = "hosts/x1eg2/paseo/.paseo/config.json"' \
-    _ "$DOTFILES"
+    sys.exit(sys.argv[2] + " daemon.relay.enabled must be false: %r" % (d.get("relay"),))
+' "$_PASEO_CFG" "$_paseo_host"
+    check "paseo ($_paseo_host): only config.json is tracked from hosts/$_paseo_host/paseo" \
+        bash -c 'test "$(git -C "$1" ls-files --cached --others --exclude-standard "hosts/$2/paseo" | sort)" = "hosts/$2/paseo/.paseo/config.json"' \
+        _ "$DOTFILES" "$_paseo_host"
+done
+unset _paseo_host _PASEO_CFG
 
 check "paseo (Linux): systemd --user unit exists and starts the mise paseo daemon" \
     test -f "$_PASEO_LINUX_UNIT"
